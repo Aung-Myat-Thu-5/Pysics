@@ -20,6 +20,6 @@ class Vector2:
     def length_sq(self)         : return (self.dot(self))
     def length(self)            : return math.sqrt(self.length_sq())
     def normalized(self)        :
-        l = self.length
+        l = self.length()
         return Vector2(self.x / l , self.y/l) if l > 0 else Vector2()
     def perp(self)              : return Vector2(-self.y,self.x)
