@@ -4,17 +4,19 @@ import copy
 import math
 
 from .world import World
+from .colors import to_rgb
 
 DEFAULT_SIZE = (800, 600)
 BACKGROUND = (20, 20, 30)
 
 
 def show(world : World, width : int = None, height : int = None, fps : int = 60,
-         dt : float = 1 / 120, title : str = "Pysics"):
+         dt : float = 1 / 120, title : str = "Pysics", background = BACKGROUND):
     """Open a window, simulate `world` in real time and draw it.
 
     Blocks until the window is closed (just like plt.show()).
     The window size defaults to the world's width/height, or 800x600.
+    background takes any color: 'k', 'white', '#202030', (20, 20, 30) ...
 
     Controls:  R = reset to the starting state,  Space = pause/resume,  Esc = quit
     """
@@ -26,6 +28,7 @@ def show(world : World, width : int = None, height : int = None, fps : int = 60,
     width = int(width or world.width or DEFAULT_SIZE[0])
     height = int(height or world.height or DEFAULT_SIZE[1])
     max_frame_time = 0.25  # clamp to avoid the "spiral of death"
+    background = to_rgb(background)
 
     initial = copy.deepcopy(world)  # snapshot so R can reset; the caller's world is simulated live
 
@@ -66,14 +69,14 @@ def show(world : World, width : int = None, height : int = None, fps : int = 60,
                     accumulator -= dt
 
             # 4. Draw
-            _draw(pygame, screen, sim, paused)
+            _draw(pygame, screen, sim, paused, background)
     finally:
         pygame.quit()  # always close the window, even if the simulation raises an error
 
 
-def _draw(pygame, screen, world : World, paused : bool):
+def _draw(pygame, screen, world : World, paused : bool, background):
     width, height = screen.get_size()
-    screen.fill(BACKGROUND)
+    screen.fill(background)
 
     if world.floor is not None:
         floor_y = int(world.floor.y)
@@ -81,11 +84,18 @@ def _draw(pygame, screen, world : World, paused : bool):
 
     for body in world.bodies:
         x, y, r = body.position.x, body.position.y, body.radius
-        pygame.draw.circle(screen, body.color, (int(x), int(y)), int(r))
-        # Spoke from the center to the edge at body.angle, so you can see it spin
-        # (a positive angle turns clockwise on screen because y points down)
-        edge = (x + r * math.cos(body.angle), y + r * math.sin(body.angle))
-        pygame.draw.line(screen, _darken(body.color), (x, y), edge, max(1, int(r / 6)))
+        line_width = max(1, int(r / 6))
+        if body.filled:
+            pygame.draw.circle(screen, body.color, (int(x), int(y)), int(r))
+            spoke_color = _darken(body.color)
+        else:                                           # outline only ('-' in the fmt string)
+            pygame.draw.circle(screen, body.color, (int(x), int(y)), int(r), line_width)
+            spoke_color = body.color
+        if body.show_spoke:                             # hidden with '.' in the fmt string
+            # Spoke from the center to the edge at body.angle, so you can see it spin
+            # (a positive angle turns clockwise on screen because y points down)
+            edge = (x + r * math.cos(body.angle), y + r * math.sin(body.angle))
+            pygame.draw.line(screen, spoke_color, (x, y), edge, line_width)
 
     if paused:
         font = pygame.font.Font(None, 28)
