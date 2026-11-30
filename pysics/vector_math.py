@@ -1,3 +1,5 @@
+from __future__ import annotations  # lets methods say `o: Vector2` on Python < 3.14
+
 import math
 
 class Vector2:
@@ -23,3 +25,17 @@ class Vector2:
         l = self.length()
         return Vector2(self.x / l , self.y/l) if l > 0 else Vector2()
     def perp(self)              : return Vector2(-self.y,self.x)
+
+
+def as_vector(v, default=(0.0, 0.0)) -> Vector2:
+    """Turn a Vector2, an (x, y) tuple/list, or None into a NEW Vector2.
+
+    Always returns a fresh copy, so two bodies can never accidentally share
+    one position or velocity object.
+    """
+    if v is None:
+        v = default
+    if isinstance(v, Vector2):
+        return Vector2(v.x, v.y)
+    x, y = v
+    return Vector2(x, y)

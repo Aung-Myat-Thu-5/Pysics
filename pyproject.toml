@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pysics"
+version = "0.1.0"
+description = "A small 2D physics engine for Python with one-line visualization"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# pip install -e ".[viz]"  ->  also installs pygame-ce, needed for ps.show()
+viz = ["pygame-ce"]
+
+[tool.setuptools]
+packages = ["pysics"]
