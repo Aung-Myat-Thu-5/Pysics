@@ -16,8 +16,8 @@ from .body import Body
 from .floor import Floor
 from .segment import Segment
 from .world import World
-from .viewer import show
+from .viewer import show, savefig
 
-__all__ = ["Vector2", "Body", "Floor", "Segment", "World", "show",
+__all__ = ["Vector2", "Body", "Floor", "Segment", "World", "show", "savefig",
            "Material", "MATERIALS", "materials", "to_rgb"]
 __version__ = "0.1.0"

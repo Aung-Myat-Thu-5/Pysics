@@ -8,11 +8,12 @@ version = "0.1.0"
 description = "A small 2D physics engine for Python with one-line visualization"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
-# pip install -e ".[viz]"  ->  also installs pygame-ce, needed for ps.show()
-viz = ["pygame-ce"]
+# pip install -e ".[viz]"  ->  also installs pygame-ce (ps.show, ps.savefig) and Pillow (GIFs)
+viz = ["pygame-ce", "pillow"]
 
 [tool.setuptools]
 packages = ["pysics"]
