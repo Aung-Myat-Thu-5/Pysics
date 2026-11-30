@@ -21,8 +21,15 @@ class World:
     """
 
     def __init__(self, gravity : Vector2 = None, width : float = None, height : float = None,
-                 restitution : float = 0.7, floor : Floor | str | Material = None):
+                 restitution : float = 0.7, floor : Floor | str | Material = None,
+                 friction : float = 0.3, iterations : int = 6):
         self.bodies : list[Body] = []
+
+        # Ball-vs-ball defaults, used when neither body has a material
+        self.friction = friction
+        # How many times per step all contacts are re-solved. A ball in a pile is pushed by
+        # its neighbours, which are pushed by theirs... more passes let that settle.
+        self.iterations = iterations
 
         self.gravity = as_vector(gravity, default=(0, 9.81 * PIXELS_PER_METER))
 
@@ -45,13 +52,102 @@ class World:
         return body
 
     def step(self,dt:float):
+        # 1. Move everything
         for body in self.bodies:
             body.apply_force(self.gravity * body.mass)
             body.integrate(dt)
-            if body.inv_mass != 0:          # static bodies never move, so never need correcting
+
+        # 2. Find pairs of bodies that might be touching (checked once per step)
+        pairs = self._find_pairs()
+        dynamic = [body for body in self.bodies if body.inv_mass != 0]  # static bodies never need correcting
+
+        # 3. Solve all contacts, several passes. Each pass fixes overlaps a bit and the effects
+        #    travel through piles: the top ball pushes the middle one, which pushes the bottom one
+        #    into the floor, which pushes back up...
+        for _ in range(self.iterations):
+            for a, b in pairs:
+                self._resolve_pair(a, b)
+            for body in dynamic:
                 if self.floor is not None:
                     self._resolve_floor(body)
                 self._resolve_bounds(body)
+
+    def _find_pairs(self) -> list[tuple[Body, Body]]:
+        """Every pair of bodies that overlaps (or nearly does). Simple O(n^2) check -
+        fine for a few hundred bodies; a grid or sweep would be the next upgrade."""
+        pairs = []
+        bodies = self.bodies
+        margin = 1.0   # px - include pairs that are about to touch, so later passes can catch them
+        for i in range(len(bodies)):
+            a = bodies[i]
+            ax, ay, ar = a.position.x, a.position.y, a.radius
+            for j in range(i + 1, len(bodies)):
+                b = bodies[j]
+                if a.inv_mass == 0 and b.inv_mass == 0:
+                    continue                            # two static bodies can't affect each other
+                dx, dy = b.position.x - ax, b.position.y - ay
+                reach = ar + b.radius + margin
+                if dx * dx + dy * dy < reach * reach:   # compare squared distances: no sqrt needed
+                    pairs.append((a, b))
+        return pairs
+
+    def _resolve_pair(self, a : Body, b : Body):
+        """Collision between two circles: push apart, bounce, and apply friction."""
+        delta = b.position - a.position
+        dist_sq = delta.length_sq()
+        radii = a.radius + b.radius
+        if dist_sq >= radii * radii:
+            return                                      # not touching (anymore)
+
+        dist = math.sqrt(dist_sq)
+        # Collision normal: unit vector from a's center towards b's
+        normal = delta / dist if dist > 1e-9 else Vector2(0, -1)   # exactly on top: push b up
+        penetration = radii - dist
+        total_inv_mass = a.inv_mass + b.inv_mass
+
+        # Position fix: move them apart along the normal. Light bodies move more, static ones not
+        # at all. Leave a tiny overlap (slop) so resting contacts don't flicker in and out.
+        slop, percent = 0.05, 0.8
+        correction = normal * (max(penetration - slop, 0.0) * percent / total_inv_mass)
+        a.position = a.position - correction * a.inv_mass
+        b.position = b.position + correction * b.inv_mass
+
+        # Contact point, as offsets from each center
+        contact_a = normal * a.radius
+        contact_b = normal * -b.radius
+
+        # How fast are the two surfaces approaching at the contact point?
+        relative = b.point_velocity(contact_b) - a.point_velocity(contact_a)
+        approach = relative.dot(normal)
+        if approach >= 0:
+            return                                      # already separating - no impulse needed
+
+        # Mix the two materials (falls back to the world's defaults for bodies without one)
+        restitution = _mix_pair(a.restitution, b.restitution, mix_restitution, self.restitution)
+        friction = _mix_pair(a.friction, b.friction, mix_friction, self.friction)
+        e = restitution if -approach > RESTING_SPEED else 0.0
+
+        # Normal impulse: the classic collision formula  j = -(1+e) * v_approach / (1/ma + 1/mb).
+        # (For circles the contact offset is parallel to the normal, so spin doesn't enter here.)
+        j = -(1 + e) * approach / total_inv_mass
+        a.apply_impulse(normal * -j, contact_a)
+        b.apply_impulse(normal * j, contact_b)
+
+        # Friction impulse: against the sideways sliding of the two surfaces, at most mu * j.
+        # Unlike the normal impulse this one is off-center, so it changes spin - that's what
+        # makes glancing hits spin the balls.
+        relative = b.point_velocity(contact_b) - a.point_velocity(contact_a)
+        tangent = relative - normal * relative.dot(normal)
+        slide_speed = tangent.length()
+        if slide_speed < 1e-9:
+            return
+        tangent = tangent / slide_speed
+        # A push J along the tangent changes the sliding speed by J * (this):
+        effective_inv_mass = (total_inv_mass + a.radius ** 2 * a.inv_inertia
+                              + b.radius ** 2 * b.inv_inertia)
+        jt = min(slide_speed / effective_inv_mass, friction * j)   # Coulomb limit
+        a.apply_impulse(tangent * jt, contact_a)
+        b.apply_impulse(tangent * -jt, contact_b)
 
     def _resolve_floor(self, body : Body):
         """Bounce off the floor and apply Coulomb friction while touching it."""
@@ -138,3 +234,15 @@ class World:
                 pos.y = self.height - r
                 if vel.y > 0:
                     vel.y = -vel.y * e
+
+
+def _mix_pair(a, b, mix, default):
+    """Combine two bodies' material values. Missing on one side -> use the other's;
+    missing on both -> use the world's default."""
+    if a is None and b is None:
+        return default
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return mix(a, b)

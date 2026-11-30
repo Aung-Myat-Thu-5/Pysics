@@ -2,9 +2,10 @@ from pysics import Body, Floor, Vector2, World
 
 
 world = World()
-light = world.add_body(Body(mass=1))
-heavy = world.add_body(Body(mass = 10))
-floor = world.add_body(Body(mass = 0))
+# spaced apart along x - bodies collide now, so they can't all start at the same point
+light = world.add_body(Body((0, 0), mass=1))
+heavy = world.add_body(Body((100, 0), mass = 10))
+floor = world.add_body(Body((200, 0), mass = 0))
 
 dt = 1/ 120
 for _ in range(120):
@@ -90,3 +91,48 @@ for crr in (0.01, 0.05, 0.2):
     print(f'stopped after {t:.2f} s (theory: {200 / a:.2f} s), rolled {ball.position.x:.0f} px '
           f'(theory: {200**2 / (2 * a):.0f} px)')
     print(f'at rest: vx = {ball.velocity.x:.2f}, spin = {ball.angular_velocity:.2f} (both should be 0)')
+
+# ---------------- Ball-vs-ball collisions (no gravity, so only the collision acts) ----------------
+def run(w, seconds):
+    for _ in range(int(seconds / dt)):
+        w.step(dt)
+
+print('\n--- collision: equal masses, head-on, e=1 -> velocities swap (Newton\'s cradle) ---')
+w = World(gravity=(0, 0), restitution=1.0)
+a = w.add_body(Body((0, 0), velocity=(100, 0))); b = w.add_body(Body((50, 0)))
+run(w, 1)
+print(f'a.vx = {a.velocity.x:.2f} (theory 0),  b.vx = {b.velocity.x:.2f} (theory 100)')
+
+print('\n--- collision: mass 1 hits mass 3, e=1 ---')
+# theory: va' = (m1-m2)/(m1+m2) * v = -50,  vb' = 2*m1/(m1+m2) * v = +50
+w = World(gravity=(0, 0), restitution=1.0)
+a = w.add_body(Body((0, 0), velocity=(100, 0), mass=1)); b = w.add_body(Body((50, 0), mass=3))
+run(w, 1)
+print(f'a.vx = {a.velocity.x:.2f} (theory -50),  b.vx = {b.velocity.x:.2f} (theory 50),  '
+      f'momentum = {a.mass * a.velocity.x + b.mass * b.velocity.x:.2f} (theory 100)')
+
+print('\n--- collision: e=0.5 -> separating speed is half the approach speed ---')
+w = World(gravity=(0, 0), restitution=0.5)
+a = w.add_body(Body((0, 0), velocity=(100, 0))); b = w.add_body(Body((50, 0)))
+run(w, 1)
+print(f'a.vx = {a.velocity.x:.2f} (theory 25),  b.vx = {b.velocity.x:.2f} (theory 75)')
+
+print('\n--- collision: glancing hit with friction -> momentum conserved, both balls spin ---')
+w = World(gravity=(0, 0), restitution=0.8, friction=0.5)
+a = w.add_body(Body((0, 0), velocity=(200, 0))); b = w.add_body(Body((60, 14)))
+p0 = (a.mass * a.velocity.x + b.mass * b.velocity.x, a.mass * a.velocity.y + b.mass * b.velocity.y)
+run(w, 1)
+p1 = (a.mass * a.velocity.x + b.mass * b.velocity.x, a.mass * a.velocity.y + b.mass * b.velocity.y)
+print(f'momentum before ({p0[0]:.1f}, {p0[1]:.1f})  after ({p1[0]:.1f}, {p1[1]:.1f})')
+# Rubbing surfaces spin both balls the SAME way - like rubbing your palms together
+print(f'spin: a = {a.angular_velocity:.2f}, b = {b.angular_velocity:.2f} rad/s (same sign)')
+
+print('\n--- stack of 5 balls on a floor -> settles without sinking or wobbling ---')
+w = World(floor=Floor(500, 'wood'))
+stack = [w.add_body(Body((300, 480 - 40 * i), radius=20)) for i in range(5)]
+run(w, 5)
+before = [s.position.y for s in stack]
+run(w, 1)
+overlaps = [40 - (stack[i].position - stack[i + 1].position).length() for i in range(4)]
+print('overlaps (px):', ', '.join(f'{o:.2f}' for o in overlaps), '(tiny = good)')
+print(f'moved in the last second: {max(abs(s.position.y - y0) for s, y0 in zip(stack, before)):.4f} px (0 = still)')

@@ -20,7 +20,7 @@ pip install -e ".[viz]"
 ## API
 | | |
 |---|---|
-| `ps.World(gravity, width, height, restitution, floor)` | Holds the bodies. `width`/`height` add walls; leave them out for an open world. `floor='ice'` puts an ice floor along the bottom. |
+| `ps.World(gravity, width, height, restitution, floor, friction, iterations)` | Holds the bodies, which collide with each other, the floor and the walls. `width`/`height` add walls; leave them out for an open world. `floor='ice'` puts an ice floor along the bottom. `restitution`/`friction` are used for bodies without a material; more `iterations` = steadier piles, slower. |
 | `ps.Body(position, fmt, *, velocity, radius, material, mass, static, ...)` | A solid disk that can spin (positive = clockwise). `static=True` never moves; `fixed_rotation=True` slides like a puck. |
 | `ps.Floor(y, material, *, friction, restitution, rolling_resistance, color)` | A horizontal floor at height `y`. |
 | `world.step(dt)` | Advance the simulation by `dt` seconds (no window needed). |
@@ -62,5 +62,6 @@ The second argument of `Body` is a matplotlib-style format string, `[color][styl
 ## Examples & checks
 ```
 python examples/bouncing_balls.py
+python examples/ball_pit.py
 python tests/physics_checks.py
 ```

@@ -5,6 +5,9 @@ from .colors import to_rgb
 from .materials import Material, get_material
 
 DEFAULT_COLOR = (255, 255, 255)
+# Density of bodies without a material (about water / plastic). Keeps every body's mass on the
+# same scale - mixing mass 1 with material masses in the thousands makes piles collapse.
+DEFAULT_DENSITY = 1.0
 
 # Style characters allowed at the end of a format string
 STYLE_CHARS = {
@@ -17,7 +20,7 @@ STYLE_CHARS = {
 class Body:
     """A solid disk.
 
-        ps.Body((150, 80))                              # white ball, mass 1
+        ps.Body((150, 80))                              # white ball, mass = pi * r^2 (density 1)
         ps.Body((150, 80), 'r')                         # red          (like plt.plot(x, y, 'r'))
         ps.Body((150, 80), 'b-')                        # blue outline
         ps.Body((150, 80), 'tab:orange.', radius=20)    # orange, no spin spoke
@@ -55,11 +58,11 @@ class Body:
         self.restitution = _pick(restitution, m and m.restitution)
         self.rolling_resistance = _pick(rolling_resistance, m and m.rolling_resistance)
 
-        # Mass: static  >  explicit mass  >  material density * area  >  1
+        # Mass: static  >  explicit mass  >  density * area (material's density, or DEFAULT_DENSITY)
         if static:
             mass = 0
         elif mass is None:
-            mass = m.density * math.pi * radius ** 2 if m else 1.0
+            mass = (m.density if m else DEFAULT_DENSITY) * math.pi * radius ** 2
         self.mass = mass
         self.inv_mass = 1/self.mass if self.mass != 0 else 0
         self.force = Vector2() #for accumulating forces on the body
