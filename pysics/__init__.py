@@ -14,9 +14,10 @@ from .colors import to_rgb
 from .materials import Material, MATERIALS, materials
 from .body import Body
 from .floor import Floor
+from .segment import Segment
 from .world import World
 from .viewer import show
 
-__all__ = ["Vector2", "Body", "Floor", "World", "show",
+__all__ = ["Vector2", "Body", "Floor", "Segment", "World", "show",
            "Material", "MATERIALS", "materials", "to_rgb"]
 __version__ = "0.1.0"

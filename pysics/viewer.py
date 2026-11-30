@@ -82,6 +82,15 @@ def _draw(pygame, screen, world : World, paused : bool, background):
         floor_y = int(world.floor.y)
         pygame.draw.rect(screen, world.floor.color, (0, floor_y, width, height - floor_y))
 
+    for segment in world.segments:
+        # A thick line plus a circle at each end - the same rounded shape the physics uses
+        start, end = (segment.start.x, segment.start.y), (segment.end.x, segment.end.y)
+        half = segment.thickness / 2
+        pygame.draw.line(screen, segment.color, start, end, max(1, round(segment.thickness)))
+        if half >= 1.5:
+            pygame.draw.circle(screen, segment.color, start, half)
+            pygame.draw.circle(screen, segment.color, end, half)
+
     for body in world.bodies:
         x, y, r = body.position.x, body.position.y, body.radius
         line_width = max(1, int(r / 6))

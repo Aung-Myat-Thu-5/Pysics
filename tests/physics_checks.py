@@ -136,3 +136,67 @@ run(w, 1)
 overlaps = [40 - (stack[i].position - stack[i + 1].position).length() for i in range(4)]
 print('overlaps (px):', ', '.join(f'{o:.2f}' for o in overlaps), '(tiny = good)')
 print(f'moved in the last second: {max(abs(s.position.y - y0) for s, y0 in zip(stack, before)):.4f} px (0 = still)')
+
+# ---------------- Segments (ramps / walls) ----------------
+import math
+
+def ramp_world(angle_deg, material=None, **seg_options):
+    """A long ramp going down to the right at angle_deg. Returns world, ramp direction, and a
+    function that places a body resting on the ramp surface."""
+    w = World(floor=None)
+    th = math.radians(angle_deg)
+    down = Vector2(math.cos(th), math.sin(th))          # along the ramp, downhill (y points down)
+    w.add_segment((0, 0), down * 3000, material, thickness=4, **seg_options)
+    up_normal = Vector2(math.sin(th), -math.cos(th))    # out of the ramp's top surface
+    def place(body):
+        body.position = down * 200 + up_normal * (body.radius + 2)
+        return w.add_body(body)
+    return w, down, place
+
+def speed_along(body, direction):
+    return body.velocity.dot(direction)
+
+print('\n--- ramp: ball ROLLS down a 30 deg ramp (mu=0.5, no rolling resistance) ---')
+# theory for a rolling solid disk: a = 2/3 * g * sin(angle)
+w, down, place = ramp_world(30, friction=0.5, rolling_resistance=0)
+ball = place(Body(radius=10))
+run(w, 1)
+g = w.gravity.y
+print(f'speed after 1 s: {speed_along(ball, down):.1f} px/s (theory {2/3 * g * math.sin(math.radians(30)):.1f}), '
+      f'rolling: w*r = {ball.angular_velocity * ball.radius:.1f}')
+
+print('\n--- ramp: puck SLIDES down a 30 deg ice ramp ---')
+# theory: a = g * (sin - mu * cos)
+w, down, place = ramp_world(30, 'ice')
+puck = place(Body(radius=10, fixed_rotation=True))
+run(w, 1)
+mu = 0.03
+print(f'speed after 1 s: {speed_along(puck, down):.1f} px/s '
+      f'(theory {g * (math.sin(math.radians(30)) - mu * math.cos(math.radians(30))):.1f})')
+
+print('\n--- ramp: puck on a gentle 10 deg slope with mu=0.5 stays put (mu > tan 10 = 0.18) ---')
+w, down, place = ramp_world(10, friction=0.5)
+puck = place(Body(radius=10, fixed_rotation=True))
+start = Vector2(puck.position.x, puck.position.y)
+run(w, 2)
+print(f'moved {(puck.position - start).length():.3f} px in 2 s (theory 0)')
+
+print('\n--- ramp: horizontal segment bounces exactly like a floor of the same material ---')
+def first_bounce(surface):
+    w = World(floor=Floor(500, 'wood') if surface == 'floor' else None)
+    if surface == 'segment':
+        w.add_segment((-500, 502), (500, 502), 'wood', thickness=4)   # top surface at y = 500
+    b = w.add_body(Body((0, 100), material='rubber'))
+    for _ in range(600):
+        prev = b.velocity.y
+        w.step(dt)
+        if prev < 0 <= b.velocity.y:
+            return 490 - b.position.y
+print(f'floor: {first_bounce("floor"):.2f} px   segment: {first_bounce("segment"):.2f} px (should match)')
+
+print('\n--- ramp: ball dropped just past the end of a segment rolls off the rounded end ---')
+w = World(floor=None)
+w.add_segment((0, 300), (200, 300), thickness=4)
+b = w.add_body(Body((205, 100), radius=10))
+run(w, 1)
+print(f'vx = {b.velocity.x:.1f} px/s (should be > 0: knocked off to the right), y = {b.position.y:.0f} (below the segment)')
