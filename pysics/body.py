@@ -3,6 +3,7 @@ import math
 from .vector_math import Vector2, as_vector
 from .colors import to_rgb
 from .materials import Material, get_material
+from .shapes import signed_area, polygon_unit_inertia, rotate
 
 DEFAULT_COLOR = (255, 255, 255)
 # Density of bodies without a material (about water / plastic). Keeps every body's mass on the
@@ -38,6 +39,9 @@ class Body:
     angle is in radians. y points down, so a positive angle / angular_velocity
     turns CLOCKWISE on screen - a ball rolling to the right has angular_velocity > 0.
     fixed_rotation=True stops the body from ever spinning (it slides like a puck).
+
+    For boxes and custom shapes use ps.Box(...) and ps.Polygon(...): they make a Body whose
+    `vertices` (corners relative to the center of mass) describe the outline.
     """
 
     def __init__(self, position : Vector2 | tuple = None, fmt : str = None, *,
@@ -45,10 +49,29 @@ class Body:
                  material : str | Material = None, mass : float = None, static : bool = False,
                  friction : float = None, restitution : float = None,
                  rolling_resistance : float = None, color = None,
-                 angle : float = 0.0, angular_velocity : float = 0.0, fixed_rotation : bool = False):
+                 angle : float = 0.0, angular_velocity : float = 0.0, fixed_rotation : bool = False,
+                 vertices = None):
 
         self.position = as_vector(position)
         self.velocity = as_vector(velocity)
+        # Shape: a circle, or a convex polygon given by its corners relative to the center of mass
+        self.vertices = None if vertices is None else [as_vector(v) for v in vertices]
+        if self.vertices is not None:
+            area = signed_area(self.vertices)
+            if area <= 0:
+                raise ValueError("vertices must go around the shape in the positive direction - "
+                                 "use ps.Polygon(points), which sorts this out for you")
+            # radius = the farthest corner: a circle that surely contains the shape (used to
+            # skip pairs that are far apart, before the exact polygon test)
+            radius = max(v.length() for v in self.vertices)
+            n = len(self.vertices)
+            self._local_normals = []                     # outward unit normal of each edge
+            for i in range(n):
+                e = self.vertices[(i + 1) % n] - self.vertices[i]
+                self._local_normals.append(Vector2(e.y, -e.x).normalized())
+            self._shape_cache = (None, None, None)
+        else:
+            area = math.pi * radius ** 2
         self.radius = radius
         self.material = get_material(material)
         m = self.material
@@ -62,7 +85,7 @@ class Body:
         if static:
             mass = 0
         elif mass is None:
-            mass = (m.density if m else DEFAULT_DENSITY) * math.pi * radius ** 2
+            mass = (m.density if m else DEFAULT_DENSITY) * area
         self.mass = mass
         self.inv_mass = 1/self.mass if self.mass != 0 else 0
         self.force = Vector2() #for accumulating forces on the body
@@ -74,10 +97,33 @@ class Body:
         # Rotation - the angular versions of position, velocity, mass and force
         self.angle = angle                          # radians
         self.angular_velocity = angular_velocity    # radians per second
-        self.inertia = 0.5 * mass * radius ** 2     # moment of inertia of a solid disk: I = 1/2 m r^2
+        if self.vertices is None:
+            self.inertia = 0.5 * mass * radius ** 2     # moment of inertia of a solid disk: I = 1/2 m r^2
+        else:                                           # polygon: integral of r^2 dm over its area
+            self.inertia = mass / area * polygon_unit_inertia(self.vertices)
         self.inv_inertia = 1 / self.inertia if (self.inertia != 0 and not fixed_rotation) else 0
         self.torque = 0.0                           # for accumulating torques on the body
 
+
+    @property
+    def is_polygon(self) -> bool:
+        return self.vertices is not None
+
+    def world_vertices(self) -> list[Vector2]:
+        """The polygon's corners where they are right now (rotated by angle, moved to position)."""
+        return self.world_shape()[0]
+
+    def world_shape(self):
+        """(corners, edge normals) in world coordinates. Cached: a body in a resting pile is
+        tested against its neighbours many times per step without moving."""
+        key = (self.position.x, self.position.y, self.angle)
+        if self._shape_cache[0] != key:
+            c, s = math.cos(self.angle), math.sin(self.angle)
+            p = self.position
+            corners = [rotate(v, c, s) + p for v in self.vertices]
+            normals = [rotate(n, c, s) for n in self._local_normals]
+            self._shape_cache = (key, corners, normals)
+        return self._shape_cache[1], self._shape_cache[2]
 
     def apply_force(self, force : Vector2):
         self.force = self.force + force

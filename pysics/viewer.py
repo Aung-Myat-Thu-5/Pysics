@@ -145,6 +145,15 @@ def _render(pygame, screen, world : World, background):
             pygame.draw.circle(screen, segment.color, end, half)
 
     for body in world.bodies:
+        if body.vertices is not None:                   # box / polygon
+            corners = [(v.x, v.y) for v in body.world_vertices()]
+            if body.filled:
+                pygame.draw.polygon(screen, body.color, corners)
+                # darker edge, so touching boxes of the same color stay separate
+                pygame.draw.polygon(screen, _darken(body.color, 0.6), corners, 2)
+            else:
+                pygame.draw.polygon(screen, body.color, corners, 2)
+            continue
         x, y, r = body.position.x, body.position.y, body.radius
         line_width = max(1, int(r / 6))
         if body.filled:

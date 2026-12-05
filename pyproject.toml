@@ -14,6 +14,15 @@ dependencies = []
 [project.optional-dependencies]
 # pip install -e ".[viz]"  ->  also installs pygame-ce (ps.show, ps.savefig) and Pillow (GIFs)
 viz = ["pygame-ce", "pillow"]
+# pip install -e ".[dev]"  ->  everything, plus pytest and matplotlib for the tests and experiments
+dev = ["pygame-ce", "pillow", "matplotlib", "pytest"]
+
+[project.scripts]
+# after pip install: type  pysics-editor  in a terminal (same as  python -m pysics)
+pysics-editor = "pysics.editor:main"
 
 [tool.setuptools]
 packages = ["pysics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

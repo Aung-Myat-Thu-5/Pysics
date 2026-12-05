@@ -198,5 +198,5 @@ print('\n--- ramp: ball dropped just past the end of a segment rolls off the rou
 w = World(floor=None)
 w.add_segment((0, 300), (200, 300), thickness=4)
 b = w.add_body(Body((205, 100), radius=10))
-run(w, 1)
+run(w, 2)
 print(f'vx = {b.velocity.x:.1f} px/s (should be > 0: knocked off to the right), y = {b.position.y:.0f} (below the segment)')

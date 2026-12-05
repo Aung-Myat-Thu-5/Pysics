@@ -13,11 +13,13 @@ from .vector_math import Vector2
 from .colors import to_rgb
 from .materials import Material, MATERIALS, materials
 from .body import Body
+from .shapes import Box, Polygon
 from .floor import Floor
 from .segment import Segment
 from .world import World
 from .viewer import show, savefig
+from .history import run, History, BodyHistory
 
-__all__ = ["Vector2", "Body", "Floor", "Segment", "World", "show", "savefig",
+__all__ = ["Vector2", "Body", "Box", "Polygon", "Floor", "Segment", "World", "show", "savefig", "run", "History", "BodyHistory",
            "Material", "MATERIALS", "materials", "to_rgb"]
 __version__ = "0.1.0"

@@ -5,6 +5,7 @@ from .body import Body
 from .floor import Floor
 from .segment import Segment
 from .materials import Material, mix_friction, mix_restitution, mix_rolling_resistance
+from .collision import polygon_polygon, polygon_circle, polygon_halfplane, segment_polygon
 
 PIXELS_PER_METER = 50
 
@@ -64,18 +65,25 @@ class World:
         self.segments.append(segment)
         return segment
 
-    def add_polyline(self, points, material=None, **options) -> list[Segment]:
+    def add_polyline(self, points, material=None, *, closed=False, **options) -> list[Segment]:
         """Connected segments through a list of points - for stairs, funnels, bowls, tracks.
 
             world.add_polyline([(100, 100), (300, 400), (500, 400), (700, 100)], 'wood')
+            world.add_polyline(points, 'steel', closed=True)    # a fixed outline of any shape
         """
         points = list(points)
         if len(points) < 2:
             raise ValueError("add_polyline needs at least 2 points")
+        if closed and tuple(points[0]) != tuple(points[-1]):
+            points.append(points[0])
         return [self.add_segment(a, b, material, **options) for a, b in zip(points, points[1:])]
 
     def step(self,dt:float):
         self._dt = dt   # the surface solver needs it to undo creep (see _resolve_surface)
+        # Polygon contacts: normal push and friction used so far this step, per touching pair
+        # (friction may total at most mu * normal push - see _solve_contacts)
+        self._contact_budget = {}
+        self._creep = {}                # polygon creep fix: speed along each surface at first touch
 
         # 1. Move everything
         for body in self.bodies:
@@ -119,6 +127,29 @@ class World:
         return pairs
 
     def _resolve_pair(self, a : Body, b : Body):
+        if a.vertices is None and b.vertices is None:
+            self._resolve_circles(a, b)
+            return
+        # At least one polygon: find the contact points, then use the general solver
+        if a.vertices is not None and b.vertices is not None:
+            corners_a, normals_a = a.world_shape()
+            corners_b, normals_b = b.world_shape()
+            manifold = polygon_polygon(corners_a, corners_b, normals_a, normals_b)
+        elif a.vertices is not None:
+            corners, normals = a.world_shape()
+            manifold = polygon_circle(corners, b.position, b.radius, normals)
+        else:
+            corners, normals = b.world_shape()
+            manifold = polygon_circle(corners, a.position, a.radius, normals)
+            if manifold is not None:
+                manifold = (-manifold[0], manifold[1])      # make it point from a to b
+        if manifold is None:
+            return
+        restitution = _mix_pair(a.restitution, b.restitution, mix_restitution, self.restitution)
+        friction = _mix_pair(a.friction, b.friction, mix_friction, self.friction)
+        self._solve_contacts(a, b, manifold[0], manifold[1], restitution, friction, (id(a), id(b)))
+
+    def _resolve_circles(self, a : Body, b : Body):
         """Collision between two circles: push apart, bounce, and apply friction."""
         delta = b.position - a.position
         dist_sq = delta.length_sq()
@@ -178,6 +209,13 @@ class World:
 
     def _resolve_floor(self, body : Body):
         """The floor is just a flat surface whose normal points straight up."""
+        if body.vertices is not None:
+            if body.position.y + body.radius < self.floor.y:
+                return                              # even the farthest corner can't reach it
+            up = Vector2(0, -1)
+            contacts = polygon_halfplane(body.world_vertices(), up, -self.floor.y)
+            self._resolve_polygon_surface(body, up, contacts, self.floor)
+            return
         penetration = body.position.y + body.radius - self.floor.y
         if penetration < 0:                         # not touching the floor
             return
@@ -192,6 +230,14 @@ class World:
         reach = body.radius + segment.thickness / 2
         if dist_sq >= reach * reach:
             return                                  # not touching
+        if body.vertices is not None:               # polygon: exact test against the thick line
+            if getattr(segment, "_corners", None) is None:     # segments never move: compute once
+                segment._corners = segment_polygon(segment.start, segment.end, segment.thickness)
+            corners, normals = body.world_shape()
+            manifold = polygon_polygon(segment._corners, corners, None, normals)
+            if manifold is not None:
+                self._resolve_polygon_surface(body, manifold[0], manifold[1], segment)
+            return
         dist = math.sqrt(dist_sq)
         if dist > 1e-9:
             normal = offset / dist                  # from the segment towards the ball's center
@@ -291,6 +337,9 @@ class World:
         """Keep a circle inside the box: push it back out of any wall, then bounce."""
         pos, vel, r = body.position, body.velocity, body.radius
         e = mix_restitution(body.restitution, self.restitution)
+        if body.vertices is not None:
+            self._resolve_polygon_bounds(body, e)
+            return
 
         if self.width is not None:
             if pos.x - r < 0:                       # left wall
@@ -311,6 +360,172 @@ class World:
                 pos.y = self.height - r
                 if vel.y > 0:
                     vel.y = -vel.y * e
+
+
+    def _resolve_polygon_bounds(self, body : Body, e : float):
+        """Polygon vs the four walls. Walls are frictionless, as they are for circles."""
+        pos, r = body.position, body.radius
+        walls = []          # (normal pointing into the world, offset)
+        if self.width is not None:
+            if pos.x - r < 0:
+                walls.append((Vector2(1, 0), 0.0))
+            if pos.x + r > self.width:
+                walls.append((Vector2(-1, 0), -self.width))
+        if self.height is not None:
+            if pos.y - r < 0:
+                walls.append((Vector2(0, 1), 0.0))
+            if pos.y + r > self.height:
+                walls.append((Vector2(0, -1), -self.height))
+        for normal, offset in walls:
+            contacts = polygon_halfplane(body.world_vertices(), normal, offset)
+            if contacts:
+                self._solve_contacts(None, body, normal, contacts, e, 0.0, None)
+
+    def _resolve_polygon_surface(self, body : Body, normal : Vector2, contacts, surface):
+        """A polygon touching a fixed surface (floor or segment). `normal` points towards the body."""
+        if not contacts:
+            return
+        restitution = mix_restitution(body.restitution, surface.restitution)
+        friction = mix_friction(body.friction, surface.friction)
+        tangent = normal.perp()
+        key = (id(surface), id(body))
+        # Same creep fix as for circles. The speed along the surface is remembered from the
+        # first pass of this step: a box only ends up exactly still after a few passes.
+        creep = self._creep.setdefault(key, [body.velocity.dot(tangent), False])
+        self._solve_contacts(None, body, normal, contacts, restitution, friction, key)
+        if (not creep[1] and abs(body.velocity.dot(tangent)) < 1e-6
+                and abs(body.angular_velocity) < 1e-6):
+            self._undo_creep(body, tangent, creep[0])
+            creep[1] = True                         # only once per step
+
+    def _solve_contacts(self, a, b, normal : Vector2, contacts, restitution : float, friction : float,
+                        key):
+        """General contact solver for shapes that touch at 1 or 2 points.
+
+        a, b     - the two bodies, or None for an immovable surface (floor, segment, wall)
+        normal   - unit vector from a towards b
+        contacts - [(point, penetration), ...] in world coordinates
+        key      - identifies this touching pair within the step (for the friction budget)
+
+        Same idea as for circles - push apart, bounce, friction - but the contact points are
+        not in line with the centers, so every push also turns the bodies:
+        a push J at offset r changes the spin by (r x J) / I.
+        """
+        inv_ma = a.inv_mass if a else 0.0
+        inv_mb = b.inv_mass if b else 0.0
+        inv_ia = a.inv_inertia if a else 0.0
+        inv_ib = b.inv_inertia if b else 0.0
+        total_inv_mass = inv_ma + inv_mb
+        if total_inv_mass == 0:
+            return
+
+        # 1. Push apart by the deepest overlap (keep a tiny slop so resting contacts stay put)
+        deepest = max(depth for _, depth in contacts)
+        slop, percent = 0.05, 0.8
+        correction = normal * (max(deepest - slop, 0.0) * percent / total_inv_mass)
+        if a:
+            a.position = a.position - correction * inv_ma
+        if b:
+            b.position = b.position + correction * inv_mb
+
+        # Offsets from each center to each contact point, and how fast the surfaces approach there
+        zero = Vector2(0, 0)
+        ra = [(p - a.position) if a else zero for p, _ in contacts]
+        rb = [(p - b.position) if b else zero for p, _ in contacts]
+
+        def relative_velocity(i):
+            vb = b.point_velocity(rb[i]) if b else zero
+            va = a.point_velocity(ra[i]) if a else zero
+            return vb - va
+
+        approach = [relative_velocity(i).dot(normal) for i in range(len(contacts))]
+        if min(approach) >= 0:
+            return                                  # separating everywhere - nothing to do
+
+        # 2. Normal impulses. Target speed after the hit: bounce back at e * approach speed,
+        #    or just stop (0) for slow, resting contacts.
+        #    A corner that isn't touching yet (negative depth, see collision.CONTACT_MARGIN) may
+        #    still move in, just not further than its gap within this step.
+        touching = [v for v, (_, depth) in zip(approach, contacts) if depth >= 0]
+        e = restitution if touching and -min(touching) > RESTING_SPEED else 0.0
+        targets = [-e * min(v, 0.0) if depth >= 0 else depth / self._dt
+                   for v, (_, depth) in zip(approach, contacts)]
+        # K[i][j]: how much a unit push at contact j changes the approach speed at contact i
+        rna = [r.cross(normal) for r in ra]
+        rnb = [r.cross(normal) for r in rb]
+
+        def k(i, j):
+            return total_inv_mass + rna[i] * rna[j] * inv_ia + rnb[i] * rnb[j] * inv_ib
+
+        impulses = _solve_normal_impulses(approach, targets, k)
+        for i, j in enumerate(impulses):
+            if j > 0:
+                if a:
+                    a.apply_impulse(normal * -j, ra[i])
+                if b:
+                    b.apply_impulse(normal * j, rb[i])
+
+        # 3. Friction at each point, against sliding. Coulomb: the total friction this step can't
+        #    exceed mu * (total normal push this step). The budget is shared by all solver passes:
+        #    the first pass does most of the work, later passes clean up the small slip that the
+        #    tilt corrections bring back (without it, a box on a slope slowly creeps downhill).
+        if friction <= 0 or key is None:
+            return
+        used = self._contact_budget.setdefault(key, [0.0, 0.0])    # [normal push, friction]
+        used[0] += sum(impulses)
+        for i in range(len(contacts)):
+            budget = friction * used[0] - used[1]
+            if budget <= 0:
+                break
+            relative = relative_velocity(i)
+            sliding = relative - normal * relative.dot(normal)
+            slide_speed = sliding.length()
+            if slide_speed < 1e-9:
+                continue
+            tangent = sliding / slide_speed
+            rta, rtb = ra[i].cross(tangent), rb[i].cross(tangent)
+            kt = total_inv_mass + rta * rta * inv_ia + rtb * rtb * inv_ib
+            jt = min(slide_speed / kt, budget)
+            used[1] += jt
+            if a:
+                a.apply_impulse(tangent * jt, ra[i])
+            if b:
+                b.apply_impulse(tangent * -jt, rb[i])
+
+
+def _solve_normal_impulses(approach, targets, k):
+    """Pushes (>= 0) that bring each contact's approach speed to its target.
+
+    With two contacts - a box lying flat - solving them one after the other makes the box
+    spin (the first push tilts it before the second is computed). Instead solve both at once,
+    like Box2D's block solver: try "both push", then "only one pushes", and keep the first
+    answer where no push is negative and no point is left moving into the surface.
+    """
+    n = len(approach)
+    if n == 1:
+        return [max((targets[0] - approach[0]) / k(0, 0), 0.0)]
+
+    v1, v2 = approach
+    t1, t2 = targets
+    k11, k12, k22 = k(0, 0), k(0, 1), k(1, 1)
+    det = k11 * k22 - k12 * k12
+    if k11 * k11 < 1000 * det:                     # well-conditioned: points not on top of each other
+        x1 = (k22 * (t1 - v1) - k12 * (t2 - v2)) / det
+        x2 = (k11 * (t2 - v2) - k12 * (t1 - v1)) / det
+        if x1 >= 0 and x2 >= 0:
+            return [x1, x2]                        # both push
+    x1 = (t1 - v1) / k11
+    if x1 >= 0 and v2 + k12 * x1 >= t2 - 1e-9:
+        return [x1, 0.0]                           # only the first pushes; the second lifts off
+    x2 = (t2 - v2) / k22
+    if x2 >= 0 and v1 + k12 * x2 >= t1 - 1e-9:
+        return [0.0, x2]
+    if v1 >= t1 and v2 >= t2:
+        return [0.0, 0.0]
+    # Shouldn't happen - fall back to one at a time
+    x1 = max((t1 - v1) / k11, 0.0)
+    x2 = max((t2 - v2 - k12 * x1) / k22, 0.0)
+    return [x1, x2]
 
 
 def _mix_pair(a, b, mix, default):
