@@ -160,6 +160,16 @@ def _render(pygame, screen, world : World, background, scale : float = DEFAULT_S
             pygame.draw.circle(screen, segment.color, start, half)
             pygame.draw.circle(screen, segment.color, end, half)
 
+    for spring in world.springs:
+        # drawn before the bodies, so the ends tuck in under the body they're attached to
+        pa, pb = spring.end_points()
+        pa, pb = (pa.x * scale, pa.y * scale), (pb.x * scale, pb.y * scale)
+        points = _zigzag(pa, pb, spring.coils, spring.width * scale / 2)
+        pygame.draw.lines(screen, spring.color, False, points, 2)
+        for end, point in ((spring.a, pa), (spring.b, pb)):
+            if not hasattr(end, "position"):            # a fixed point: draw the hook
+                pygame.draw.circle(screen, spring.color, point, 4)
+
     for body in world.bodies:
         if body.vertices is not None:                   # box / polygon
             corners = [(v.x * scale, v.y * scale) for v in body.world_vertices()]
@@ -184,6 +194,27 @@ def _render(pygame, screen, world : World, background, scale : float = DEFAULT_S
             edge = (x + r * math.cos(body.angle), y + r * math.sin(body.angle))
             pygame.draw.line(screen, spoke_color, (x, y), edge, line_width)
 
+
+
+def _zigzag(start, end, coils, half_width):
+    """Points of a spring drawn as a zigzag from start to end (pixels): a short straight
+    piece at each end, `coils` zigzags in between. Stretching spreads the zigzags out."""
+    (x0, y0), (x1, y1) = start, end
+    dx, dy = x1 - x0, y1 - y0
+    length = math.hypot(dx, dy)
+    if length < 1:
+        return [start, end]
+    ux, uy = dx / length, dy / length                  # along the spring
+    nx, ny = -uy, ux                                   # sideways
+    lead = 0.12 * length
+    points = [start, (x0 + ux * lead, y0 + uy * lead)]
+    turns = 2 * coils
+    for i in range(turns):
+        t = lead + (length - 2 * lead) * (i + 0.5) / turns
+        side = half_width if i % 2 == 0 else -half_width
+        points.append((x0 + ux * t + nx * side, y0 + uy * t + ny * side))
+    points += [(x1 - ux * lead, y1 - uy * lead), end]
+    return points
 
 
 def _darken(color, factor=0.45):

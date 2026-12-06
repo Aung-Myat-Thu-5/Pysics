@@ -57,12 +57,15 @@ class History:
         hist.t              list of times (s), starting at 0
         hist[ball]          BodyHistory of that body  (or hist[0] - by order of add_body)
         hist.bodies         list of BodyHistory, one per body
-        hist.energy         total energy of all bodies at each time
+        hist.energy         total energy at each time: every body's kinetic + potential
+                            energy, plus the elastic energy stored in springs
+        hist.elastic_energy energy stored in all springs (1/2 k x^2) at each time
     """
 
     def __init__(self, world):
         self.world = world
         self.t = []
+        self.elastic_energy = []
         self.bodies = [BodyHistory(body) for body in world.bodies]
         self._by_body = {id(h.body): h for h in self.bodies}
 
@@ -70,6 +73,7 @@ class History:
         self.t.append(t)
         for h in self.bodies:
             h._record(self.world.gravity)
+        self.elastic_energy.append(sum(s.energy for s in self.world.springs))
 
     def __getitem__(self, key) -> BodyHistory:
         if isinstance(key, int):
@@ -87,7 +91,8 @@ class History:
 
     @property
     def energy(self):
-        return [sum(h.energy[i] for h in self.bodies) for i in range(len(self.t))]
+        return [sum(h.energy[i] for h in self.bodies) + self.elastic_energy[i]
+                for i in range(len(self.t))]
 
     def __repr__(self):
         return f"<History: {len(self.bodies)} bodies, {len(self.t)} samples over {self.duration:.2f} s>"

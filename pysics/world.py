@@ -4,6 +4,7 @@ from .vector_math import Vector2, as_vector
 from .body import Body
 from .floor import Floor
 from .segment import Segment
+from .spring import Spring
 from .materials import Material, mix_friction, mix_restitution, mix_rolling_resistance
 from .collision import polygon_polygon, polygon_circle, polygon_halfplane, segment_polygon
 
@@ -30,6 +31,7 @@ class World:
         ps.World(width=16, height=12, floor='wood')             # wooden floor along the bottom
         ps.World(width=16, height=12, floor=ps.Floor(9, 'ice')) # floor anywhere you like
         world.add_segment((2, 6), (10, 9), 'ice')               # a sloped ice ramp
+        world.add_spring(ball, (8, 1), stiffness=40)            # hang a ball from a spring
     """
 
     def __init__(self, gravity : Vector2 = None, width : float = None, height : float = None,
@@ -37,6 +39,7 @@ class World:
                  friction : float = 0.3, iterations : int = 6):
         self.bodies : list[Body] = []
         self.segments : list[Segment] = []
+        self.springs : list[Spring] = []
 
         # Ball-vs-ball defaults, used when neither body has a material
         self.friction = friction
@@ -74,6 +77,30 @@ class World:
         self.segments.append(segment)
         return segment
 
+    def add_spring(self, a, b=None, stiffness : float = 50.0, *, damping : float = 0.0,
+                   length : float = None, anchor_a = None, anchor_b = None, color = None,
+                   coils : int = 8, width : float = 0.2) -> Spring:
+        """Connect two bodies, or a body and a fixed point (x, y), with a spring.
+
+            world.add_spring(ball, (8, 1), stiffness=40)             # hang a ball from a point
+            world.add_spring(a, b, stiffness=200, damping=2)         # between two bodies
+            world.add_spring(box, (8, 1), anchor_a=(0.4, -0.2))      # attached at a corner
+
+        stiffness in N/m, damping in N*s/m, length (rest length) in m - default: the distance
+        between the ends right now. See ps.Spring for all the options.
+        """
+        if isinstance(a, Spring):
+            spring = a
+        else:
+            spring = Spring(a, b, stiffness, damping=damping, length=length, anchor_a=anchor_a,
+                            anchor_b=anchor_b, color=color, coils=coils, width=width)
+        for end in (spring.a, spring.b):
+            if isinstance(end, Body) and not any(end is body for body in self.bodies):
+                raise ValueError("Add the body to the world (world.add_body) before attaching "
+                                 "a spring to it")
+        self.springs.append(spring)
+        return spring
+
     def add_polyline(self, points, material=None, *, closed=False, **options) -> list[Segment]:
         """Connected segments through a list of points - for stairs, funnels, bowls, tracks.
 
@@ -94,7 +121,10 @@ class World:
         self._contact_budget = {}
         self._creep = {}                # polygon creep fix: speed along each surface at first touch
 
-        # 1. Move everything
+        # 1. Forces, then move everything. Springs pull with the positions at the START of the
+        #    step, so both ends of a spring see the same stretch.
+        for spring in self.springs:
+            spring.apply()
         for body in self.bodies:
             body.apply_force(self.gravity * body.mass)
             body.integrate(dt)

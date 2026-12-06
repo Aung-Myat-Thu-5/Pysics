@@ -29,11 +29,12 @@ ps.show(world)
   5. [Floors](#5-floors)
   6. [Ramps and walls](#6-ramps-and-walls)
   7. [Boxes and custom shapes](#7-boxes-and-custom-shapes)
-  8. [Spin, rolling and friction](#8-spin-rolling-and-friction)
-  9. [Collisions](#9-collisions)
-  10. [Showing and saving](#10-showing-and-saving)
-  11. [Recording data and plotting](#11-recording-data-and-plotting)
-  12. [The scene editor](#12-the-scene-editor)
+  8. [Springs](#8-springs)
+  9. [Spin, rolling and friction](#9-spin-rolling-and-friction)
+  10. [Collisions](#10-collisions)
+  11. [Showing and saving](#11-showing-and-saving)
+  12. [Recording data and plotting](#12-recording-data-and-plotting)
+  13. [The scene editor](#13-the-scene-editor)
 - [Examples](#examples)
 - [Cheat sheet](#cheat-sheet)
 - [How it works](#how-it-works)
@@ -55,10 +56,11 @@ ps.show(world)
 - **Realistic contacts:** bouncing, Coulomb friction, spinning, rolling, and rolling resistance.
 - **Ball-vs-ball collisions** that conserve momentum, with spin from glancing hits and stable piles.
 - **Boxes and custom shapes:** `ps.Box(...)` and `ps.Polygon(...)` slide, tip over, stack and tumble, mixed freely with balls.
+- **Springs** with damping, between bodies or to fixed points: pendulums, wobbly jelly, rope bridges.
 - **Floors, walls, ramps and polylines** to build marble runs, bowls, funnels and stairs.
 - **A scene editor:** `python -m pysics` opens a window where you place shapes with the mouse and get the code, so you never have to guess coordinates.
 - **Pure Python physics:** no NumPy, no C extensions. `pygame-ce` is only needed to draw.
-- **Checked against textbook physics:** free fall, sliding, rolling, collisions and ramps all match the formulas, with 82 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
+- **Checked against textbook physics:** free fall, sliding, rolling, collisions and ramps all match the formulas, with 92 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
 
 ---
 
@@ -311,9 +313,46 @@ world.add_polyline([(11.2, 7.6), (12, 9.4), (14, 9.4), (14.8, 7.6)], 'steel')   
 world.add_polyline([(0, 0), (2, 0), (1, 0.8), (2, 1.6), (0, 1.6)], closed=True)   # closed outline
 ```
 
-Tired of guessing coordinates? Draw the scene with the [scene editor](#12-the-scene-editor).
+Tired of guessing coordinates? Draw the scene with the [scene editor](#13-the-scene-editor).
 
-### 8. Spin, rolling and friction
+### 8. Springs
+A spring connects two bodies, or a body and a fixed point. It pulls with **Hooke's law**, F = k·x (x = how far it is stretched or squashed), plus optional **damping** that makes the bouncing die out.
+
+```python
+import pysics as ps
+
+world = ps.World(width=16, height=12, floor='wood')
+
+ball = world.add_body(ps.Body((3, 4), 'r', radius=0.3))
+world.add_spring(ball, (3, 0.5), stiffness=40)                 # hang it from a fixed point
+
+a = world.add_body(ps.Body((7, 3), 'gold'))
+b = world.add_body(ps.Body((9, 3), 'c'))
+world.add_spring(a, b, stiffness=100, damping=1)               # between two bodies
+
+box = world.add_body(ps.Box((13, 4), 1.2, 0.6, 'tab:blue'))
+world.add_spring(box, (13, 0.5), stiffness=300, damping=5, anchor_a=(0.6, -0.3))   # hung by a corner
+ps.show(world)
+```
+
+![Springs](docs/images/springs.gif)
+
+*[examples/springs.py](examples/springs.py): three weights on springs of different stiffness, a jelly made of balls and springs, and a rope bridge of planks that catches falling crates.*
+
+| Option | Default | Meaning |
+|---|---|---|
+| `stiffness` | `50` | k in N/m: the pull per metre of stretch. |
+| `damping` | `0` | c in N·s/m: resists the ends moving apart or together, so bouncing settles. |
+| `length` | the distance now | Rest length in m: the spring pulls when longer, pushes when shorter. |
+| `anchor_a`, `anchor_b` | the center | Where it's attached, as an offset from the body's center in the body's own frame (it turns with the body). Off-center springs make bodies turn. |
+| `color`, `coils`, `width` | | Drawing only. |
+
+- They behave like the textbook: a mass on a spring bounces with period 2π√(m/k), a hanging ball stretches its spring by mg/k, and damping shrinks each swing by e^(−cT/2m) ([see the numbers](#accuracy-checked-against-textbook-physics)).
+- `ps.run` records the energy stored in springs (`hist.elastic_energy`), and `hist.energy` includes it, so you can watch energy being conserved in an undamped spring.
+- Springs only pull on the bodies at their ends; other bodies pass through them.
+- Very stiff springs on light bodies can become unstable and shoot off. Keep stiffness ÷ mass below about 10,000 (with the default time step of 1/120 s).
+
+### 9. Spin, rolling and friction
 Bodies spin, and friction acts on the **point that touches the surface**, not on the center. That gives real rolling:
 
 - A ball thrown sliding onto a floor slows down **and** starts spinning, until the bottom of the ball stops slipping. From then on it **rolls** at ⅔ of its landing speed (exactly what a solid disk does).
@@ -328,7 +367,7 @@ world.add_body(ps.Body((1, 4.8), 'c', velocity=(8, 0), fixed_rotation=True))  # 
 ps.show(world)
 ```
 
-### 9. Collisions
+### 10. Collisions
 Bodies collide with each other automatically: they bounce, push, and spin each other on glancing hits.
 
 ```python
@@ -342,7 +381,7 @@ ps.show(world)
 - `static=True` bodies are immovable obstacles, like pins in a pinball machine.
 - Piles and stacks settle and stay still.
 
-### 10. Showing and saving
+### 11. Showing and saving
 
 ```python
 ps.show(world)                                  # window sized to the world: 50 px per metre
@@ -364,7 +403,7 @@ ps.savefig(world, 'movie.gif', duration=5)      # 5-second animated GIF
 
 `show` blocks until the window is closed, like `plt.show()`. `savefig` never opens a window and **doesn't change your world**; it simulates a copy. Every image in this README was made with `savefig` ([docs/make_images.py](docs/make_images.py)).
 
-### 11. Recording data and plotting
+### 12. Recording data and plotting
 `ps.run(world, seconds)` simulates without a window and records everything, so you can plot it with matplotlib, like a lab experiment:
 
 ```python
@@ -391,7 +430,7 @@ plt.show()
 | `angle`, `angular_velocity` | rotation (rad, rad/s) |
 | `kinetic_energy` | ½mv² + ½Iω² (moving + spinning), in joules |
 | `potential_energy` | gravity's stored energy, measured from y = 0, in joules |
-| `energy` | kinetic + potential. `hist.energy` is the total over all bodies. |
+| `energy` | kinetic + potential. `hist.energy` is the total over all bodies, plus the energy stored in springs (`hist.elastic_energy`). |
 
 ```python
 hist = ps.run(world, 5, every=4)                           # keep every 4th step only
@@ -402,7 +441,7 @@ hist = ps.run(world, 60, until=lambda w: ball.velocity.x <= 0)   # stop as soon 
 
 ![Pysics vs theory](docs/images/experiments.png)
 
-*[examples/experiments.py](examples/experiments.py): four classic experiments recorded with `ps.run`, each compared with its textbook formula.*
+*[examples/experiments.py](examples/experiments.py): six classic experiments recorded with `ps.run`, each compared with its textbook formula.*
 
 #### Stepping by hand
 For full control, call `world.step(dt)` yourself. It moves time forward by `dt` seconds:
@@ -420,7 +459,7 @@ print(ball.position, ball.velocity.length())
 Useful values on a body: `position`, `velocity`, `angle`, `angular_velocity`, `mass`, `radius`.
 `ps.Vector2` supports `+ - * /`, `.length()`, `.dot()`, `.cross()`, `.normalized()`, `.perp()`.
 
-### 12. The scene editor
+### 13. The scene editor
 Figuring out coordinates by hand is tedious. The editor lets you place shapes with the mouse and writes the code for you:
 
 ```bash
@@ -470,13 +509,15 @@ A dented polygon can't move, so the editor writes it as a fixed outline (`add_po
 | **[ball_pit.py](examples/ball_pit.py)**: 80 random balls of mixed materials, falling onto static pegs and settling into a pile | ![Ball pit](docs/images/ball_pit.gif) |
 | **[marble_run.py](examples/marble_run.py)**: marbles roll down wood, slide down ice, and rock in a bowl | ![Marble run](docs/images/marble_run.gif) |
 | **[boxes.py](examples/boxes.py)**: boxes, planks, a triangle and a pentagon, with ramps, a cup and a wrecking ball | ![Boxes](docs/images/boxes.gif) |
-| **[experiments.py](examples/experiments.py)**: free fall, sliding vs rolling, bouncing and ramps, plotted against the textbook formulas (needs matplotlib) | ![Experiments](docs/images/experiments.png) |
+| **[springs.py](examples/springs.py)**: weights bouncing on springs, a jelly of balls and springs, and a rope bridge catching crates | ![Springs](docs/images/springs.gif) |
+| **[experiments.py](examples/experiments.py)**: free fall, sliding vs rolling, bouncing, ramps, a mass on a spring and pendulums, plotted against the textbook formulas (needs matplotlib) | ![Experiments](docs/images/experiments.png) |
 
 ```bash
 python examples/bouncing_balls.py
 python examples/ball_pit.py
 python examples/marble_run.py
 python examples/boxes.py
+python examples/springs.py
 python examples/experiments.py
 ```
 
@@ -508,6 +549,10 @@ ps.Floor(y, 'ice')                                 # floor at height y
 world.add_segment((x1, y1), (x2, y2), 'wood', thickness=0.12)   # ramp / wall
 world.add_polyline([(x1, y1), (x2, y2), (x3, y3)], 'concrete')
 world.add_polyline(points, closed=True)            # fixed outline of any shape
+
+# ---- Springs -----------------------------------------------------------------------------
+world.add_spring(ball, (x, y), stiffness=40)       # to a fixed point, k in N/m
+world.add_spring(a, b, stiffness=100, damping=1)   # between two bodies, c in N*s/m
 
 # ---- Run ---------------------------------------------------------------------------------
 ps.show(world)                                     # window: R reset, Space pause, Esc quit
@@ -551,7 +596,8 @@ python -m pysics                                   # scene editor: draw it, get 
 ## How it works
 Each call to `world.step(dt)`:
 
-1. **Integrate** (semi-implicit Euler): add gravity to every velocity, then move every body using the *new* velocity. This order is more stable than plain Euler.
+1. **Forces:** gravity, and springs: F = k·(length − rest length) + c·(stretching speed), along the spring, equal and opposite on its two ends. A spring attached off-center also turns the body (torque r × F).
+   **Integrate** (semi-implicit Euler): add the forces to every velocity, then move every body using the *new* velocity. This order is more stable than plain Euler, and it keeps the energy of an undamped spring constant over time instead of letting it grow.
    `v += (F/m)·dt`, `x += v·dt`, `ω += (τ/I)·dt`, `θ += ω·dt`
 2. **Find contacts:** every pair of overlapping circles (compared via squared distances, so no square roots).
 3. **Solve contacts**, 6 passes so that pushes travel through piles:
@@ -593,12 +639,16 @@ The test suite ([tests/test_physics.py](tests/test_physics.py)) sets up classic 
 | Stack of 5 boxes | moves 0.0000 mm in 1 s | stays still |
 | Ball hits a box off-center, e = 1 | momentum, angular momentum and energy unchanged | all conserved |
 | Bouncing ball, e = 0.7 | each peak is 0.49 × the last | e² = 0.49 |
+| Mass on a spring, k = 40 N/m | period 1.1136 s | 2π√(m/k) = 1.1137 s |
+| Ball hanging on a spring, k = 40 N/m | stretches 0.3082 m | mg/k = 0.3082 m |
+| Damped spring, c = 0.5 N·s/m | each swing 0.801 × the last | e^(−cT/2m) = 0.801 |
+| Pendulum: 2 m, 5°, on a stiff spring | period 2.8397 s | 2π√(L/g)·(1 + θ²/16) = 2.8397 s |
 | Energy in free flight, 2 s (1.26 kg ball) | loses 1.0078 J (0.85 %) | ½mg²dt² per step = 1.0078 J: the known Euler error |
 
 Run it yourself:
 ```bash
 pip install pytest
-python -m pytest              # 82 tests: physics, shapes, editor, API, window and images
+python -m pytest              # 92 tests: physics, shapes, springs, editor, API, window and images
 python tests/physics_checks.py   # the printed report
 ```
 
@@ -614,6 +664,7 @@ Pysics/
 │   ├── world.py            World: integration, collision detection, contact solver
 │   ├── floor.py            Floor: infinite horizontal surface
 │   ├── segment.py          Segment: static ramps and walls
+│   ├── spring.py           Spring: Hooke's law with damping
 │   ├── materials.py        material presets and mixing rules
 │   ├── colors.py           matplotlib-style color parsing
 │   ├── shapes.py           ps.Box, ps.Polygon: area, center of mass, inertia
@@ -622,7 +673,7 @@ Pysics/
 │   ├── editor.py           the scene editor (python -m pysics), tkinter
 │   └── viewer.py           ps.show() and ps.savefig() (pygame-ce)
 ├── examples/               runnable demos
-├── tests/                  pytest suite (physics, shapes, editor, API) + printed report
+├── tests/                  pytest suite (physics, shapes, springs, editor, API) + printed report
 ├── docs/make_images.py     regenerates every image in this README
 └── pyproject.toml          package metadata (pip install -e .)
 ```
@@ -636,9 +687,10 @@ Pysics/
 - Collision detection checks every pair (O(n²)), in pure Python. Smooth up to about 100 balls, or about 30 boxes (polygons cost more: up to two contact points each, plus the corner tests).
 - Very fast balls can pass through thin segments (about 30 m/s for a 0.2 m ball and a 0.08 m segment). Floors can't be passed through.
 - y points down (like the screen), so gravity is (0, +9.81) and "up" is negative y.
+- Springs are forces, stepped like everything else, so very stiff springs can become unstable (keep stiffness ÷ mass below about 10,000). Springs don't collide with anything.
 - Separating overlapping bodies causes a slight drift in angular momentum during collisions (it shrinks with smaller time steps).
 
-**Possible next steps:** mouse interaction (drag and throw), springs and joints, dented moving shapes (split into convex pieces), a spatial grid for speed, an option for y pointing up.
+**Possible next steps:** mouse interaction (drag and throw), hinges and rigid joints, dented moving shapes (split into convex pieces), a spatial grid for speed, an option for y pointing up.
 
 ---
 
@@ -655,6 +707,7 @@ Pysics/
 - Speculative contacts (Paul Firth, *Speculative Contacts*, 2011; Erin Catto, *Continuous Collision*, GDC 2013): the idea behind the 1 cm contact margin in `collision.py`.
 - [tkinter](https://docs.python.org/3/library/tkinter.html) (part of Python): the scene editor window.
 - Glenn Fiedler, [*Fix Your Timestep!*](https://gafferongames.com/post/fix_your_timestep/) (2004): the fixed-time-step accumulator in `ps.show`.
+- Hooke's law and the damped harmonic oscillator: standard mechanics, used for `spring.py` and its tests.
 - The Coulomb friction model, the coefficient of restitution, and the [rolling resistance](https://en.wikipedia.org/wiki/Rolling_resistance) coefficient: standard mechanics. Material values are approximations of typical published values.
 
 ---

@@ -1,4 +1,4 @@
-"""Four classic physics-lab experiments: Pysics simulation vs the textbook formula.
+"""Six classic physics-lab experiments: Pysics simulation vs the textbook formula.
 
     python examples/experiments.py        (needs matplotlib:  pip install matplotlib)
 
@@ -103,9 +103,64 @@ def ramps(ax):
            xlim=(0, t[-1] * 1.35))
 
 
+def spring(ax):
+    """A mass on a spring (no gravity, so only the spring acts), with and without damping."""
+    k, x0 = 40, 1.0
+    world = ps.World(gravity=(0, 0))
+    free = world.add_body(ps.Body((4 + x0, 0)))
+    damped = world.add_body(ps.Body((4 + x0, 5)))           # far apart: they never touch
+    world.add_spring(free, (0, 0), stiffness=k, length=4)
+    c = 1
+    world.add_spring(damped, (0, 5), stiffness=k, damping=c, length=4)
+    hist = ps.run(world, 4)
+    t, m = hist.t, free.mass
+    w0 = math.sqrt(k / m)
+    wd = math.sqrt(k / m - (c / (2 * m)) ** 2)
+
+    ax.plot(t, [x - 4 for x in hist[free].x], color=BLUE, linewidth=2)
+    ax.plot(t, [x - 4 for x in hist[damped].x], color=ORANGE, linewidth=2)
+    ax.plot(t, [x0 * math.cos(w0 * s) for s in t], **THEORY)               # x0 cos(w t)
+    ax.plot(t, [x0 * math.exp(-c * s / (2 * m)) * math.cos(wd * s) for s in t], **THEORY)
+    label_end(ax, t[-1], hist[free].x[-1] - 4, "no damping", BLUE)
+    label_end(ax, t[-1], hist[damped].x[-1] - 4, f"damping {c} N·s/m", ORANGE)
+    ax.set(title=f"5. Mass on a spring (k = {k} N/m)", xlabel="time (s)",
+           ylabel="stretch (m)", xlim=(0, t[-1] * 1.45))
+
+
+def pendulum(ax):
+    """Pendulums of different lengths (a ball on a very stiff spring): period vs length."""
+    lengths = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]
+    angle = math.radians(5)
+    periods = []
+    for length in lengths:
+        world = ps.World()
+        ball = world.add_body(ps.Body((length * math.sin(angle), length * math.cos(angle))))
+        world.add_spring(ball, (0, 0), stiffness=5000 * ball.mass, damping=20 * ball.mass)
+        crossings, previous, t = [], ball.position.x, 0.0
+        while len(crossings) < 4:                     # time 3 full swings (upward crossings)
+            world.step(1 / 120)
+            t += 1 / 120
+            x = ball.position.x
+            if previous < 0 <= x:
+                crossings.append(t - (1 / 120) * x / (x - previous))
+            previous = x
+        periods.append((crossings[-1] - crossings[0]) / (len(crossings) - 1))
+
+    curve = [0.05 * i for i in range(1, 81)]          # up to 4 m, like the data
+    ax.plot(curve, [2 * math.pi * math.sqrt(L / g) for L in curve], **THEORY)
+    ax.plot(lengths, periods, "o", color=BLUE, markersize=8, markeredgecolor="white",
+            markeredgewidth=1.2)
+    ax.annotate(r"$T = 2\pi\sqrt{L/g}$", (2.6, 2 * math.pi * math.sqrt(2.6 / g) - 0.45),
+                color="#555555", fontsize=9)
+    label_end(ax, lengths[-1], periods[-1], "Pysics", BLUE)
+    ax.set(title="6. Pendulum: period vs length", xlabel="length (m)", ylabel="period (s)",
+           xlim=(0, 4.8), ylim=(0, None))
+
+
 def make_figure():
-    fig, axes = plt.subplots(2, 2, figsize=(11, 7.5), layout="constrained")
-    for experiment, ax in zip([free_fall, slide_vs_roll, bouncing, ramps], axes.flat):
+    fig, axes = plt.subplots(2, 3, figsize=(15, 7.5), layout="constrained")
+    for experiment, ax in zip([free_fall, slide_vs_roll, bouncing, ramps, spring, pendulum],
+                              axes.flat):
         experiment(ax)
         ax.grid(color="#e5e5e5", linewidth=0.8)
         ax.spines[["top", "right"]].set_visible(False)
