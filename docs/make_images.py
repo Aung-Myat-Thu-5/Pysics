@@ -48,32 +48,32 @@ experiments = runpy.run_path(os.path.join(ROOT, "examples", "experiments.py"), r
 experiments["make_figure"]().savefig(out("experiments.png"), dpi=100)
 
 # --- Quick start --------------------------------------------------------------------------
-world = ps.World(width=800, height=400, floor='wood')
-world.add_body(ps.Body((100, 80), 'r', velocity=(250, 0), material='rubber', radius=20))
+world = ps.World(width=16, height=8, floor='wood')
+world.add_body(ps.Body((2, 1.6), 'r', velocity=(5, 0), material='rubber', radius=0.4))
 ps.savefig(world, out("quickstart.gif"), duration=4, fps=25)
 
 # --- Format strings -----------------------------------------------------------------------
-world = ps.World(width=800, height=160, gravity=(0, 0))
+world = ps.World(width=16, height=3.2, gravity=(0, 0))
 for i, fmt in enumerate(['r', 'r-', 'r.', 'r-.', 'tab:blue', 'gold-', '#2ecc71', 'w.']):
-    world.add_body(ps.Body((60 + 97 * i, 80), fmt, radius=30, angle=-0.6))
+    world.add_body(ps.Body((1.2 + 1.94 * i, 1.6), fmt, radius=0.6, angle=-0.6))
 ps.savefig(world, out("fmt_strings.png"))
 
 # --- Materials: the same ball dropped on four floors ----------------------------------------
 # Four side-by-side worlds can't share one floor, so use short segments as floors instead.
-world = ps.World(width=800, height=400, gravity=(0, 490.5))
+world = ps.World(width=16, height=8)
 floors = ['concrete', 'wood', 'carpet', 'sand']
 for i, floor in enumerate(floors):
-    x0 = 20 + i * 195
-    world.add_segment((x0, 380), (x0 + 175, 380), floor, thickness=16)
-    world.add_body(ps.Body((x0 + 87, 60), 'r', material='rubber', radius=16))
+    x0 = 0.4 + i * 3.9
+    world.add_segment((x0, 7.6), (x0 + 3.5, 7.6), floor, thickness=0.32)
+    world.add_body(ps.Body((x0 + 1.74, 1.2), 'r', material='rubber', radius=0.32))
 ps.savefig(world, out("materials_floors.gif"), duration=4, fps=25)
 
 # --- Ramps ---------------------------------------------------------------------------------
-world = ps.World(width=800, height=400)
-world.add_segment((40, 80), (760, 260), 'wood', thickness=6)
-world.add_segment((40, 200), (760, 380), 'ice', thickness=6)
-world.add_body(ps.Body((60, 50), 'tab:orange', material='rubber', radius=18))   # rolls
-world.add_body(ps.Body((60, 170), 'c', material='steel', radius=18, fixed_rotation=True))  # slides
+world = ps.World(width=16, height=8)
+world.add_segment((0.8, 1.6), (15.2, 5.2), 'wood', thickness=0.12)
+world.add_segment((0.8, 4), (15.2, 7.6), 'ice', thickness=0.12)
+world.add_body(ps.Body((1.2, 1), 'tab:orange', material='rubber', radius=0.36))   # rolls
+world.add_body(ps.Body((1.2, 3.4), 'c', material='steel', radius=0.36, fixed_rotation=True))  # slides
 ps.savefig(world, out("ramps.gif"), duration=3, fps=25)
 
 print("done")

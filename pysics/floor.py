@@ -9,11 +9,11 @@ DEFAULT_COLOR = (90, 90, 110)
 
 
 class Floor:
-    """A flat, infinite, horizontal floor at height y (y points down, like pygame).
+    """A flat, infinite, horizontal floor at height y, in metres (y points down, like the screen).
 
-        ps.Floor(500, 'ice')                    # preset material
-        ps.Floor(500, 'wood', friction=0.2)     # preset, but override one value
-        ps.Floor(500, friction=0.4)             # no preset
+        ps.Floor(10, 'ice')                     # preset material
+        ps.Floor(10, 'wood', friction=0.2)      # preset, but override one value
+        ps.Floor(10, friction=0.4)              # no preset
 
     material           - a name from ps.materials() ('ice', 'wood', 'sand', ...) or a ps.Material
     friction           - Coulomb friction coefficient (mu). 0 = ice, ~0.3 = wood, ~0.8 = rubber.

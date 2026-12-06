@@ -3,7 +3,7 @@
     python examples/experiments.py        (needs matplotlib:  pip install matplotlib)
 
 Solid lines are recorded with ps.run(); dashed grey lines are the formulas from the textbook.
-Everything is plotted in metres (Pysics uses 50 px = 1 m).
+Pysics works in SI units, so the numbers go straight into the formulas - no conversion.
 """
 
 import math
@@ -12,14 +12,9 @@ import matplotlib.pyplot as plt
 
 import pysics as ps
 
-PX = 50                      # pixels per metre
-g = 9.81                     # m/s^2  (ps.World's default gravity is 9.81 * 50 px/s^2)
+g = 9.81                     # m/s^2 - ps.World's default gravity
 BLUE, ORANGE = "#257de0", "#f47230"
 THEORY = dict(color="#555555", linestyle="--", linewidth=1.2)
-
-
-def metres(values):
-    return [v / PX for v in values]
 
 
 def label_end(ax, x, y, text, color):
@@ -34,7 +29,7 @@ def free_fall(ax):
     ball = world.add_body(ps.Body((0, 0)))
     hist = ps.run(world, 2)
 
-    ax.plot(hist.t, metres(hist[ball].y), color=BLUE, linewidth=2, label="Pysics")
+    ax.plot(hist.t, hist[ball].y, color=BLUE, linewidth=2, label="Pysics")
     ax.plot(hist.t, [0.5 * g * t ** 2 for t in hist.t], **THEORY, label="theory  $\\frac{1}{2}gt^2$")
     ax.set(title="1. Free fall", xlabel="time (s)", ylabel="distance fallen (m)")
     ax.legend(frameon=False)
@@ -45,20 +40,20 @@ def slide_vs_roll(ax):
     the ball spins up and then rolls on at 2/3 of its starting speed."""
     mu, v0 = 0.4, 6.0
     # Two lanes so they don't bump: the floor for the puck, a flat segment above it for the ball
-    world = ps.World(floor=ps.Floor(500, friction=mu, rolling_resistance=0))
-    world.add_segment((-100, 402), (5000, 402), friction=mu, rolling_resistance=0, thickness=4)
-    puck = world.add_body(ps.Body((0, 490), velocity=(v0 * PX, 0), fixed_rotation=True))
-    ball = world.add_body(ps.Body((0, 390), velocity=(v0 * PX, 0)))      # top of segment: y = 400
+    world = ps.World(floor=ps.Floor(10, friction=mu, rolling_resistance=0))
+    world.add_segment((-2, 8.04), (100, 8.04), friction=mu, rolling_resistance=0, thickness=0.08)
+    puck = world.add_body(ps.Body((0, 9.8), velocity=(v0, 0), fixed_rotation=True))
+    ball = world.add_body(ps.Body((0, 7.8), velocity=(v0, 0)))      # top of segment: y = 8
     hist = ps.run(world, 2.5)
     t = hist.t
 
-    ax.plot(t, metres(hist[puck].vx), color=BLUE, linewidth=2)
-    ax.plot(t, metres(hist[ball].vx), color=ORANGE, linewidth=2)
+    ax.plot(t, hist[puck].vx, color=BLUE, linewidth=2)
+    ax.plot(t, hist[ball].vx, color=ORANGE, linewidth=2)
     ax.plot(t, [max(v0 - mu * g * s, 0) for s in t], **THEORY)              # v = v0 - mu g t
     t_roll = v0 / (3 * mu * g)
     ax.plot(t, [v0 - mu * g * s if s < t_roll else 2 / 3 * v0 for s in t], **THEORY)
-    label_end(ax, t[-1], hist[puck].vx[-1] / PX, "puck (slides)", BLUE)
-    label_end(ax, t[-1], hist[ball].vx[-1] / PX, "ball (rolls)", ORANGE)
+    label_end(ax, t[-1], hist[puck].vx[-1], "puck (slides)", BLUE)
+    label_end(ax, t[-1], hist[ball].vx[-1], "ball (rolls)", ORANGE)
     ax.annotate("$\\frac{2}{3}v_0$", (0.1, 2 / 3 * v0 + 0.15), color="#555555", fontsize=9)
     ax.set(title=f"2. Sliding vs rolling (μ = {mu})", xlabel="time (s)", ylabel="speed (m/s)",
            xlim=(0, t[-1] * 1.35))
@@ -66,11 +61,11 @@ def slide_vs_roll(ax):
 
 def bouncing(ax):
     e = 0.7
-    world = ps.World(width=800, height=600, restitution=e)
-    ball = world.add_body(ps.Body((400, 100), radius=10))
+    world = ps.World(width=16, height=12, restitution=e)
+    ball = world.add_body(ps.Body((8, 2), radius=0.2))
     hist = ps.run(world, 5.5)
-    floor = 600 - 10
-    heights = [(floor - y) / PX for y in hist[ball].y]
+    floor = 12 - 0.2                            # the ball's center when it touches the bottom
+    heights = [floor - y for y in hist[ball].y]
 
     ax.plot(hist.t, heights, color=BLUE, linewidth=2, label="Pysics")
     h0 = heights[0]
@@ -87,15 +82,15 @@ def ramps(ax):
     up = ps.Vector2(math.sin(th), -math.cos(th))
     world = ps.World()
     # two parallel ramps far apart: wood for the rolling ball, ice for the sliding puck
-    world.add_segment((0, 0), down * 4000, friction=0.5, rolling_resistance=0, thickness=4)
-    world.add_segment((0, 1000), down * 4000 + ps.Vector2(0, 1000), 'ice', thickness=4)
-    ball = world.add_body(ps.Body(down * 100 + up * 12))
-    puck = world.add_body(ps.Body(down * 100 + up * 12 + ps.Vector2(0, 1000), fixed_rotation=True))
+    world.add_segment((0, 0), down * 80, friction=0.5, rolling_resistance=0, thickness=0.08)
+    world.add_segment((0, 20), down * 80 + ps.Vector2(0, 20), 'ice', thickness=0.08)
+    ball = world.add_body(ps.Body(down * 2 + up * 0.24))
+    puck = world.add_body(ps.Body(down * 2 + up * 0.24 + ps.Vector2(0, 20), fixed_rotation=True))
     hist = ps.run(world, 1.5)
     t = hist.t
 
     def speed(h):
-        return [(vx * down.x + vy * down.y) / PX for vx, vy in zip(h.vx, h.vy)]
+        return [vx * down.x + vy * down.y for vx, vy in zip(h.vx, h.vy)]
 
     mu_ice = ps.MATERIALS['ice'].friction
     ax.plot(t, speed(hist[puck]), color=BLUE, linewidth=2)

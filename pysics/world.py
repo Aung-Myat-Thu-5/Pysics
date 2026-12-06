@@ -7,20 +7,29 @@ from .segment import Segment
 from .materials import Material, mix_friction, mix_restitution, mix_rolling_resistance
 from .collision import polygon_polygon, polygon_circle, polygon_halfplane, segment_polygon
 
-PIXELS_PER_METER = 50
+# Everything in the engine is in SI units: metres, seconds, kilograms (m/s, m/s^2, N ...).
+# Only the viewer turns metres into pixels (see ps.show(scale=...)).
 
-# Impacts slower than this (px/s) don't bounce: the body just rests on the floor.
+# Impacts slower than this (m/s) don't bounce: the body just rests on the floor.
 # Without it, gravity re-adds a tiny downward speed every step and the body buzzes forever.
-RESTING_SPEED = 20.0
+RESTING_SPEED = 0.4
+
+# Overlap (m) that is allowed to stay, so resting contacts don't flicker in and out
+SLOP = 0.001
+# Below this speed (m/s) a body counts as held still by friction
+STILL_SPEED = 2e-8
 
 class World:
 
     """Holds the bodies and moves them forward in time.
 
-        ps.World(width=800, height=600)                         # a box with walls
-        ps.World(width=800, height=600, floor='wood')           # wooden floor along the bottom
-        ps.World(width=800, height=600, floor=ps.Floor(450, 'ice'))  # floor anywhere you like
-        world.add_segment((100, 300), (500, 450), 'ice')        # a sloped ice ramp
+    All values are in SI units: metres, seconds, kg. y points DOWN (like the screen), so
+    gravity is (0, +9.81) m/s^2 and a floor at y = 10 is below one at y = 8.
+
+        ps.World(width=16, height=12)                           # a 16 m x 12 m box with walls
+        ps.World(width=16, height=12, floor='wood')             # wooden floor along the bottom
+        ps.World(width=16, height=12, floor=ps.Floor(9, 'ice')) # floor anywhere you like
+        world.add_segment((2, 6), (10, 9), 'ice')               # a sloped ice ramp
     """
 
     def __init__(self, gravity : Vector2 = None, width : float = None, height : float = None,
@@ -35,9 +44,9 @@ class World:
         # its neighbours, which are pushed by theirs... more passes let that settle.
         self.iterations = iterations
 
-        self.gravity = as_vector(gravity, default=(0, 9.81 * PIXELS_PER_METER))
+        self.gravity = as_vector(gravity, default=(0, 9.81))      # m/s^2
 
-        # Box the bodies stay inside: x in [0, width], y in [0, height].
+        # Box the bodies stay inside: x in [0, width], y in [0, height] (metres).
         # Leave width/height as None for an infinite world with no walls.
         self.width = width
         self.height = height
@@ -58,8 +67,8 @@ class World:
     def add_segment(self, start, end=None, material=None, **options) -> Segment:
         """Add a static wall/ramp. Takes the same arguments as ps.Segment, or a ready-made one:
 
-            world.add_segment((100, 300), (500, 450), 'ice', thickness=6)
-            world.add_segment(ps.Segment((100, 300), (500, 450)))
+            world.add_segment((2, 6), (10, 9), 'ice', thickness=0.12)
+            world.add_segment(ps.Segment((2, 6), (10, 9)))
         """
         segment = start if isinstance(start, Segment) else Segment(start, end, material, **options)
         self.segments.append(segment)
@@ -68,7 +77,7 @@ class World:
     def add_polyline(self, points, material=None, *, closed=False, **options) -> list[Segment]:
         """Connected segments through a list of points - for stairs, funnels, bowls, tracks.
 
-            world.add_polyline([(100, 100), (300, 400), (500, 400), (700, 100)], 'wood')
+            world.add_polyline([(2, 2), (6, 8), (10, 8), (14, 2)], 'wood')
             world.add_polyline(points, 'steel', closed=True)    # a fixed outline of any shape
         """
         points = list(points)
@@ -112,7 +121,7 @@ class World:
         fine for a few hundred bodies; a grid or sweep would be the next upgrade."""
         pairs = []
         bodies = self.bodies
-        margin = 1.0   # px - include pairs that are about to touch, so later passes can catch them
+        margin = 0.02  # m - include pairs that are about to touch, so later passes can catch them
         for i in range(len(bodies)):
             a = bodies[i]
             ax, ay, ar = a.position.x, a.position.y, a.radius
@@ -165,8 +174,7 @@ class World:
 
         # Position fix: move them apart along the normal. Light bodies move more, static ones not
         # at all. Leave a tiny overlap (slop) so resting contacts don't flicker in and out.
-        slop, percent = 0.05, 0.8
-        correction = normal * (max(penetration - slop, 0.0) * percent / total_inv_mass)
+        correction = normal * (max(penetration - SLOP, 0.0) * 0.8 / total_inv_mass)
         a.position = a.position - correction * a.inv_mass
         b.position = b.position + correction * b.inv_mass
 
@@ -197,7 +205,7 @@ class World:
         relative = b.point_velocity(contact_b) - a.point_velocity(contact_a)
         tangent = relative - normal * relative.dot(normal)
         slide_speed = tangent.length()
-        if slide_speed < 1e-9:
+        if slide_speed < 2e-11:
             return
         tangent = tangent / slide_speed
         # A push J along the tangent changes the sliding speed by J * (this):
@@ -250,7 +258,7 @@ class World:
         and apply rolling resistance and friction.
 
         normal      - unit vector pointing out of the surface, towards the body's center
-        penetration - how far the body has sunk into the surface (px)
+        penetration - how far the body has sunk into the surface (m)
         surface     - anything with friction, restitution and rolling_resistance
         """
         r = body.radius
@@ -319,7 +327,7 @@ class World:
         body.apply_impulse(tangent * friction_impulse, contact)
 
         # Held completely still by friction? (not sliding, not rolling)
-        if abs(body.velocity.dot(tangent)) < 1e-6 and abs(body.angular_velocity) < 1e-6:
+        if abs(body.velocity.dot(tangent)) < STILL_SPEED and abs(body.angular_velocity) < 1e-6:
             self._undo_creep(body, tangent, along_before)
 
     def _undo_creep(self, body : Body, tangent : Vector2, along_before : float):
@@ -328,7 +336,7 @@ class World:
         Each step `integrate` first moves bodies, THEN contacts are solved. On a slope, gravity
         gives a resting body a small speed down the slope, it moves by speed*dt, and only then
         does friction cancel the speed. That's  g*sin(angle)*dt^2  per step - invisible once,
-        but a box on a ramp would creep ~40 px a minute. So when friction holds a body, we take
+        but a box on a ramp would creep almost a metre a minute. So when friction holds a body, we take
         back this step's slide along the surface too.
         """
         body.position = body.position - tangent * (along_before * self._dt)
@@ -393,7 +401,7 @@ class World:
         # first pass of this step: a box only ends up exactly still after a few passes.
         creep = self._creep.setdefault(key, [body.velocity.dot(tangent), False])
         self._solve_contacts(None, body, normal, contacts, restitution, friction, key)
-        if (not creep[1] and abs(body.velocity.dot(tangent)) < 1e-6
+        if (not creep[1] and abs(body.velocity.dot(tangent)) < STILL_SPEED
                 and abs(body.angular_velocity) < 1e-6):
             self._undo_creep(body, tangent, creep[0])
             creep[1] = True                         # only once per step
@@ -421,8 +429,7 @@ class World:
 
         # 1. Push apart by the deepest overlap (keep a tiny slop so resting contacts stay put)
         deepest = max(depth for _, depth in contacts)
-        slop, percent = 0.05, 0.8
-        correction = normal * (max(deepest - slop, 0.0) * percent / total_inv_mass)
+        correction = normal * (max(deepest - SLOP, 0.0) * 0.8 / total_inv_mass)
         if a:
             a.position = a.position - correction * inv_ma
         if b:
@@ -480,7 +487,7 @@ class World:
             relative = relative_velocity(i)
             sliding = relative - normal * relative.dot(normal)
             slide_speed = sliding.length()
-            if slide_speed < 1e-9:
+            if slide_speed < 2e-11:
                 continue
             tangent = sliding / slide_speed
             rta, rtb = ra[i].cross(tangent), rb[i].cross(tangent)
@@ -515,10 +522,10 @@ def _solve_normal_impulses(approach, targets, k):
         if x1 >= 0 and x2 >= 0:
             return [x1, x2]                        # both push
     x1 = (t1 - v1) / k11
-    if x1 >= 0 and v2 + k12 * x1 >= t2 - 1e-9:
+    if x1 >= 0 and v2 + k12 * x1 >= t2 - 2e-11:
         return [x1, 0.0]                           # only the first pushes; the second lifts off
     x2 = (t2 - v2) / k22
-    if x2 >= 0 and v1 + k12 * x2 >= t1 - 1e-9:
+    if x2 >= 0 and v1 + k12 * x2 >= t1 - 2e-11:
         return [0.0, x2]
     if v1 >= t1 and v2 >= t2:
         return [0.0, 0.0]

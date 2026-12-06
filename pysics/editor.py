@@ -1,11 +1,12 @@
 """Pysics scene editor: place shapes with the mouse, get the Python code with one click.
 
-    python -m pysics                          # 800 x 600 canvas
-    python -m pysics --width 1000 --height 500
+    python -m pysics                          # a 16 m x 12 m world (800 x 600 px canvas)
+    python -m pysics --width 20 --height 10   # world size in metres
 
 Draw balls, boxes, polygons, ramps and a floor; pick colors and materials; press
 "Get code" and paste the result into your script (it is also copied to the clipboard and
 printed in the terminal). "Run" opens the scene in ps.show() right away.
+Everything is shown and written in metres; the canvas draws 50 px per metre, like ps.show().
 
 Only tkinter is needed (it comes with Python).
 """
@@ -20,8 +21,10 @@ import tempfile
 from .colors import to_rgb
 from .materials import materials
 from .shapes import polygon_from_points
+from .viewer import DEFAULT_SCALE
 
-GRID = 10              # snap step (px)
+SCALE = DEFAULT_SCALE  # canvas pixels per metre (the same as ps.show)
+GRID = 0.2             # snap step (m) = 10 px
 COLORS = ["auto", "white", "red", "tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple",
           "gold", "cyan", "magenta", "lightgray", "tan", "skyblue", "coral"]
 NO_MATERIAL = "(none)"
@@ -41,7 +44,7 @@ HINTS = {
 # ------------------------------------------------------------------ the scene (no GUI) ---------
 
 class Shape:
-    """One thing in the scene. kind: 'ball', 'box', 'polygon', 'ramp' or 'floor'.
+    """One thing in the scene, in metres. kind: 'ball', 'box', 'polygon', 'ramp' or 'floor'.
 
     ball    - points = [center], size = radius
     box     - points = [center], size = (width, height), angle in degrees
@@ -94,20 +97,20 @@ class Shape:
         """One line for the status bar."""
         p = [_point(q) for q in self.points]
         if self.kind == "ball":
-            return f"Ball  center {p[0]}  radius {_num(self.size)}"
+            return f"Ball  center {p[0]}  radius {_num(self.size)} m"
         if self.kind == "box":
             w, h = self.size
-            return f"Box  center {p[0]}  {_num(w)} x {_num(h)}  angle {_num(self.angle)} deg"
+            return f"Box  center {p[0]}  {_num(w)} x {_num(h)} m  angle {_num(self.angle)} deg"
         if self.kind == "polygon":
             return f"Polygon  {', '.join(p)}"
         if self.kind == "ramp":
             return f"Ramp  from {p[0]} to {p[1]}"
-        return f"Floor  y = {_num(self.points[0][1])}"
+        return f"Floor  y = {_num(self.points[0][1])} m"
 
 
 def _num(value):
-    """12.0 -> '12', 12.345 -> '12.3' - short numbers for code and labels."""
-    value = round(value, 1)
+    """3.0 -> '3', 2.6000001 -> '2.6', 1.23456 -> '1.23' - short numbers (metres, to the cm)."""
+    value = round(value, 2)
     return str(int(value)) if value == int(value) else str(value)
 
 
@@ -128,12 +131,12 @@ def _style_args(shape, with_static=True):
 
 
 def generate_code(shapes, width, height):
-    """The Python script that builds this scene."""
+    """The Python script that builds this scene (shapes, width and height in metres)."""
     lines = []
     needs_math = any(s.kind == "box" and s.angle for s in shapes)
     floor = next((s for s in reversed(shapes) if s.kind == "floor"), None)
 
-    world_args = [f"width={width}", f"height={height}"]
+    world_args = [f"width={_num(width)}", f"height={_num(height)}"]
     if floor is not None:
         floor_args = [_num(floor.points[0][1])]
         if floor.material != NO_MATERIAL:
@@ -179,14 +182,15 @@ def generate_code(shapes, width, height):
 # ------------------------------------------------------------------ the window -----------------
 
 class Editor:
-    def __init__(self, root, width=800, height=600):
+    def __init__(self, root, width=16, height=12):
+        """width, height: the world's size in metres."""
         import tkinter as tk
         from tkinter import ttk
         self.tk, self.root = tk, root
         self.width, self.height = width, height
         self.shapes = []
         self.selected = None
-        self.drag_start = None       # where the mouse went down (canvas coordinates)
+        self.drag_start = None       # where the mouse went down (metres)
         self.poly_points = []        # corners of the polygon being drawn
 
         root.title("Pysics editor")
@@ -199,7 +203,8 @@ class Editor:
 
         main = ttk.Frame(root, padding=6)
         main.grid(sticky="nsew")
-        self.canvas = tk.Canvas(main, width=width, height=height, background=BACKGROUND,
+        self.canvas = tk.Canvas(main, width=round(width * SCALE), height=round(height * SCALE),
+                                background=BACKGROUND,
                                 highlightthickness=0, cursor="crosshair")
         self.canvas.grid(row=0, column=0, sticky="nw")
 
@@ -219,7 +224,7 @@ class Editor:
         material_box.pack(anchor="w")
         ttk.Checkbutton(panel, text="Static (never moves)", variable=self.static,
                         command=self._style_changed).pack(anchor="w", pady=(6, 0))
-        ttk.Checkbutton(panel, text=f"Snap to {GRID} px grid", variable=self.snap).pack(anchor="w")
+        ttk.Checkbutton(panel, text=f"Snap to {GRID} m grid", variable=self.snap).pack(anchor="w")
         for box in (color_box, material_box):
             box.bind("<<ComboboxSelected>>", lambda e: self._style_changed())
         color_box.bind("<Return>", lambda e: self._style_changed())
@@ -248,9 +253,11 @@ class Editor:
         self._tool_changed()
 
     # ---- helpers ----
-    def _snap(self, x, y):
+    def _snap(self, px, py):
+        """Mouse position (canvas pixels) -> metres, on the grid if snapping is on."""
+        x, y = px / SCALE, py / SCALE
         if self.snap.get():
-            return round(x / GRID) * GRID, round(y / GRID) * GRID
+            return round(round(x / GRID) * GRID, 6), round(round(y / GRID) * GRID, 6)
         return x, y
 
     def _new_style(self):
@@ -281,17 +288,17 @@ class Editor:
     # ---- mouse ----
     def hover(self, x, y):
         x, y = self._snap(x, y)
-        prefix = f"x = {_num(x)}, y = {_num(y)}"
+        prefix = f"x = {_num(x)} m, y = {_num(y)} m"
         if self.tool.get() == "polygon" and self.poly_points:
             self.redraw(preview=self.poly_points + [(x, y)])
         self._say(f"{prefix}    |    {self.selected.describe() if self.selected else HINTS[self.tool.get()]}")
 
-    def press(self, x, y):
-        x, y = self._snap(x, y)
+    def press(self, px, py):
+        x, y = self._snap(px, py)
         tool = self.tool.get()
         self.drag_start = (x, y)
         if tool == "select":
-            self.selected = self._shape_at(x, y)
+            self.selected = self._shape_at(px, py)
             if self.selected:
                 s = self.selected
                 self.color.set(s.color)
@@ -339,15 +346,16 @@ class Editor:
         (x0, y0), (x1, y1) = start, end
         tool, style = self.tool.get(), self._new_style()
         if tool == "ball":
-            r = math.hypot(x1 - x0, y1 - y0)
-            return Shape("ball", [start], size=round(r), **style) if r >= 3 else None
+            r = round(math.hypot(x1 - x0, y1 - y0), 2)      # to the cm
+            return Shape("ball", [start], size=r, **style) if r * SCALE >= 3 else None
         if tool == "box":
-            w, h = abs(x1 - x0), abs(y1 - y0)
-            if w < 3 or h < 3:
+            w, h = round(abs(x1 - x0), 6), round(abs(y1 - y0), 6)     # no 1.2000000000000002
+            if w * SCALE < 3 or h * SCALE < 3:
                 return None
-            return Shape("box", [((x0 + x1) / 2, (y0 + y1) / 2)], size=(w, h), **style)
+            center = (round((x0 + x1) / 2, 6), round((y0 + y1) / 2, 6))
+            return Shape("box", [center], size=(w, h), **style)
         if tool == "ramp":
-            if math.hypot(x1 - x0, y1 - y0) < 3:
+            if math.hypot(x1 - x0, y1 - y0) * SCALE < 3:
                 return None
             return Shape("ramp", [start, end], **style)
 
@@ -408,7 +416,7 @@ class Editor:
         self.redraw()
 
     def _shape_at(self, x, y):
-        """Topmost shape under the mouse."""
+        """Topmost shape under the mouse (canvas pixels)."""
         for item in reversed(self.canvas.find_overlapping(x - 3, y - 3, x + 3, y + 3)):
             for tag in self.canvas.gettags(item):
                 if tag.startswith("shape"):
@@ -451,14 +459,19 @@ class Editor:
     def redraw(self, preview=None, ghost=None):
         c = self.canvas
         c.delete("all")
-        for x in range(0, self.width, 50):                  # grid, with a label every 100 px
-            c.create_line(x, 0, x, self.height, fill="#22222e")
-            if x and x % 100 == 0:
-                c.create_text(x + 2, 2, text=str(x), anchor="nw", fill="#555566", font=("", 7))
-        for y in range(0, self.height, 50):
-            c.create_line(0, y, self.width, y, fill="#22222e")
-            if y and y % 100 == 0:
-                c.create_text(2, y + 2, text=str(y), anchor="nw", fill="#555566", font=("", 7))
+        w, h = round(self.width * SCALE), round(self.height * SCALE)
+        for m in range(0, math.ceil(self.width) + 1):        # a line every metre, labels every 2 m
+            x = m * SCALE
+            c.create_line(x, 0, x, h, fill="#22222e")
+            if m and m % 2 == 0:
+                c.create_text(x + 2, 2, text=f"{m} m", anchor="nw", fill="#555566", font=("", 7))
+        for m in range(0, math.ceil(self.height) + 1):
+            y = m * SCALE
+            c.create_line(0, y, w, y, fill="#22222e")
+            if m and m % 2 == 0:
+                c.create_text(2, y + 2, text=f"{m} m", anchor="nw", fill="#555566", font=("", 7))
+        if preview:
+            preview = [(x * SCALE, y * SCALE) for x, y in preview]
 
         for i, s in enumerate(self.shapes):
             self._draw(s, f"shape{i}", s is self.selected)
@@ -471,32 +484,33 @@ class Editor:
                 c.create_oval(x - 3, y - 3, x + 3, y + 3, fill="white", outline="")
 
     def _draw(self, s, tag, selected, dashed=False):
-        c = self.canvas
+        """Draw one shape (metres -> canvas pixels)."""
+        c, k = self.canvas, SCALE
         color = self._display_color(s)
         outline = "#ffff66" if selected else _hex(_darken(to_rgb(color)))
         width = 3 if selected else 1
         dash = (4, 3) if dashed else None
         if s.kind == "ball":
-            (x, y), r = s.points[0], s.size
+            (x, y), r = (s.points[0][0] * k, s.points[0][1] * k), s.size * k
             c.create_oval(x - r, y - r, x + r, y + r, fill=color, outline=outline, width=width,
                           dash=dash, tags=tag)
         elif s.kind in ("box", "polygon"):
-            pts = [v for p in s.outline() for v in p]
+            pts = [v * k for p in s.outline() for v in p]
             concave = s.kind == "polygon" and not s.is_convex()
             c.create_polygon(*pts, fill="" if concave else color, outline=color if concave else outline,
                              width=4 if concave else width, dash=dash, tags=tag)
         elif s.kind == "ramp":
-            (x0, y0), (x1, y1) = s.points
+            (x0, y0), (x1, y1) = [(x * k, y * k) for x, y in s.points]
             c.create_line(x0, y0, x1, y1, fill="#ffff66" if selected else color, width=5,
                           capstyle="round", dash=dash, tags=tag)
         elif s.kind == "floor":
-            y = s.points[0][1]
-            c.create_rectangle(0, y, self.width, self.height, fill=color, outline=outline,
+            y = s.points[0][1] * k
+            c.create_rectangle(0, y, self.width * k, self.height * k, fill=color, outline=outline,
                                width=width, tags=tag)
         if s.static and s.kind in ("ball", "box", "polygon"):
             x, y = (s.points[0] if s.kind != "polygon" else
                     (sum(p[0] for p in s.points) / len(s.points), sum(p[1] for p in s.points) / len(s.points)))
-            c.create_text(x, y, text="static", fill="black", font=("", 7), tags=tag)
+            c.create_text(x * k, y * k, text="static", fill="black", font=("", 7), tags=tag)
 
     def _display_color(self, s):
         if s.color != "auto":
@@ -518,8 +532,10 @@ def _darken(rgb, factor=0.55):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m pysics",
                                      description="Place shapes with the mouse and get Pysics code.")
-    parser.add_argument("--width", type=int, default=800, help="canvas / world width in px (800)")
-    parser.add_argument("--height", type=int, default=600, help="canvas / world height in px (600)")
+    parser.add_argument("--width", type=float, default=16,
+                        help=f"world width in metres (16 m = {16 * SCALE} px)")
+    parser.add_argument("--height", type=float, default=12,
+                        help=f"world height in metres (12 m = {12 * SCALE} px)")
     args = parser.parse_args(argv)
     try:
         import tkinter as tk

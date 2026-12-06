@@ -9,15 +9,16 @@ DEFAULT_COLOR = (170, 170, 190)
 class Segment:
     """A static straight wall / ramp from `start` to `end`, with rounded ends.
 
-        world.add_segment((100, 300), (500, 450), 'ice')              # sloped ice ramp
-        world.add_segment((500, 450), (700, 450), 'wood', thickness=8)
+        world.add_segment((2, 6), (10, 9), 'ice')                      # sloped ice ramp
+        world.add_segment((10, 9), (14, 9), 'wood', thickness=0.16)
 
     material   - a name from ps.materials() or a ps.Material (same as Floor)
-    thickness  - in px. Thicker segments are harder for fast balls to pass through.
+    start, end - points in metres
+    thickness  - in metres (default 0.08). Thicker segments are harder for fast balls to pass through.
     friction / restitution / rolling_resistance / color - override the material's values.
     """
 
-    def __init__(self, start, end, material : str | Material = None, *, thickness : float = 4.0,
+    def __init__(self, start, end, material : str | Material = None, *, thickness : float = 0.08,
                  friction : float = None, restitution : float = None,
                  rolling_resistance : float = None, color = None):
         self.start = as_vector(start)

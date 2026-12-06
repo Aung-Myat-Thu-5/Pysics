@@ -13,11 +13,11 @@ from .body import Body
 class BodyHistory:
     """Everything recorded about one body - one value per recorded time in History.t.
 
-    x, y                       position (px)
-    vx, vy, speed              velocity (px/s)
+    x, y                       position (m)
+    vx, vy, speed              velocity (m/s)
     angle, angular_velocity    rotation (rad, rad/s; positive = clockwise on screen)
-    kinetic_energy             1/2 m v^2 + 1/2 I w^2   (moving + spinning)
-    potential_energy           m * g * (height above y = 0)   - negative, since y points down
+    kinetic_energy             1/2 m v^2 + 1/2 I w^2   (moving + spinning), in joules
+    potential_energy           m * g * (height above y = 0), in joules   - negative, since y points down
     energy                     kinetic + potential (constant when nothing loses energy)
     """
 

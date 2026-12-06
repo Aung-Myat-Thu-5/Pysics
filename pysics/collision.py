@@ -2,7 +2,7 @@
 
 Each function returns None (not touching) or (normal, contacts):
     normal   - unit vector from the FIRST shape towards the second
-    contacts - list of (point, penetration): where they touch (world coordinates, px) and
+    contacts - list of (point, penetration): where they touch (world coordinates, m) and
                how deep they overlap there. Up to 2 points, e.g. both corners of a box lying flat.
                A second corner that is not quite touching yet (a gap under CONTACT_MARGIN) is
                included with a NEGATIVE penetration - see CONTACT_MARGIN.
@@ -20,9 +20,9 @@ from .vector_math import Vector2
 # A box resting on a surface is lifted by its deepest corner, which can leave the other corner
 # a hair above the surface. Dropping that corner means every step sees only ONE corner, pushes
 # it, tilts the box onto the other corner, and the box rocks and creeps. So corners closer than
-# this (px) still count as contacts - "speculative" ones the solver only stops from moving in
+# this (m) still count as contacts - "speculative" ones the solver only stops from moving in
 # faster than it takes to close the gap.
-CONTACT_MARGIN = 0.5
+CONTACT_MARGIN = 0.01
 
 
 def edge_normals(vertices):
@@ -76,7 +76,7 @@ def polygon_polygon(va, vb, na=None, nb=None):
 
     # Reference face: the edge with the least overlap. Prefer A unless B is clearly better,
     # so the choice doesn't flicker between steps when they're nearly equal.
-    if sb > sa + 1e-3:
+    if sb > sa + 2e-5:
         ref, ref_n, inc, inc_n, i, flip = vb, nb, va, na, ib, True
     else:
         ref, ref_n, inc, inc_n, i, flip = va, na, vb, nb, ia, False

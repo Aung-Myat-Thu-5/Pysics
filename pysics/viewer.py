@@ -6,16 +6,21 @@ import math
 from .world import World
 from .colors import to_rgb
 
-DEFAULT_SIZE = (800, 600)
+DEFAULT_SIZE = (800, 600)       # window size (px) for a world without width / height
 BACKGROUND = (20, 20, 30)
+# The world is in metres; the screen is in pixels. 50 px per metre: a 16 m x 12 m world
+# fills an 800 x 600 window, and a 0.2 m ball is 10 px.
+DEFAULT_SCALE = 50
 
 
 def show(world : World, width : int = None, height : int = None, fps : int = 60,
-         dt : float = 1 / 120, title : str = "Pysics", background = BACKGROUND):
+         dt : float = 1 / 120, title : str = "Pysics", background = BACKGROUND,
+         scale : float = DEFAULT_SCALE):
     """Open a window, simulate `world` in real time and draw it.
 
     Blocks until the window is closed (just like plt.show()).
-    The window size defaults to the world's width/height, or 800x600.
+    scale      - pixels per metre (default 50). ps.show(world, scale=100) draws everything twice as big.
+    width, height - window size in pixels. Defaults to the world's size * scale, or 800x600.
     background takes any color: 'k', 'white', '#202030', (20, 20, 30) ...
 
     Controls:  R = reset to the starting state,  Space = pause/resume,  Esc = quit
@@ -25,8 +30,7 @@ def show(world : World, width : int = None, height : int = None, fps : int = 60,
     except ImportError:
         raise ImportError("ps.show() needs pygame. Install it with:  pip install pygame-ce") from None
 
-    width = int(width or world.width or DEFAULT_SIZE[0])
-    height = int(height or world.height or DEFAULT_SIZE[1])
+    width, height = _window_size(world, width, height, scale)
     max_frame_time = 0.25  # clamp to avoid the "spiral of death"
     background = to_rgb(background)
 
@@ -69,7 +73,7 @@ def show(world : World, width : int = None, height : int = None, fps : int = 60,
                     accumulator -= dt
 
             # 4. Draw
-            _render(pygame, screen, sim, background)
+            _render(pygame, screen, sim, background, scale)
             if paused:
                 font = pygame.font.Font(None, 28)
                 screen.blit(font.render("PAUSED  (space to resume)", True, (220, 220, 220)), (10, 10))
@@ -80,7 +84,7 @@ def show(world : World, width : int = None, height : int = None, fps : int = 60,
 
 def savefig(world : World, filename : str, t : float = 0.0, *, duration : float = 3.0,
             fps : int = 30, width : int = None, height : int = None, dt : float = 1 / 120,
-            background = BACKGROUND):
+            background = BACKGROUND, scale : float = DEFAULT_SCALE):
     """Save a picture of the world - like plt.savefig(). No window opens.
 
         ps.savefig(world, 'start.png')              # the world as it is now
@@ -89,14 +93,14 @@ def savefig(world : World, filename : str, t : float = 0.0, *, duration : float 
 
     The world itself is not changed - a copy is simulated.
     Image format comes from the file extension: .png, .jpg, .bmp, or .gif (animated).
+    scale (pixels per metre), width and height work like in ps.show().
     """
     try:
         import pygame
     except ImportError:
         raise ImportError("ps.savefig() needs pygame. Install it with:  pip install pygame-ce") from None
 
-    width = int(width or world.width or DEFAULT_SIZE[0])
-    height = int(height or world.height or DEFAULT_SIZE[1])
+    width, height = _window_size(world, width, height, scale)
     background = to_rgb(background)
     sim = copy.deepcopy(world)
     surface = pygame.Surface((width, height))   # an off-screen image - no window needed
@@ -107,7 +111,7 @@ def savefig(world : World, filename : str, t : float = 0.0, *, duration : float 
 
     simulate(t)
     if not filename.lower().endswith(".gif"):
-        _render(pygame, surface, sim, background)
+        _render(pygame, surface, sim, background, scale)
         pygame.image.save(surface, filename)
         return
 
@@ -117,7 +121,7 @@ def savefig(world : World, filename : str, t : float = 0.0, *, duration : float 
         raise ImportError("Saving a .gif needs Pillow. Install it with:  pip install pillow") from None
     frames = []
     for _ in range(max(1, round(duration * fps))):
-        _render(pygame, surface, sim, background)
+        _render(pygame, surface, sim, background, scale)
         frames.append(Image.frombytes("RGB", (width, height), pygame.image.tobytes(surface, "RGB")))
         simulate(1 / fps)
     # Shared palette keeps the file small; duration is per frame in milliseconds
@@ -126,27 +130,39 @@ def savefig(world : World, filename : str, t : float = 0.0, *, duration : float 
                    duration=round(1000 / fps), loop=0, optimize=True)
 
 
-def _render(pygame, screen, world : World, background):
-    """Draw the world onto any pygame Surface - the window, or an image for savefig()."""
+def _window_size(world, width, height, scale):
+    """Window size in pixels: given, or the world's size (metres) * scale, or the default."""
+    if width is None:
+        width = world.width * scale if world.width else DEFAULT_SIZE[0]
+    if height is None:
+        height = world.height * scale if world.height else DEFAULT_SIZE[1]
+    return round(width), round(height)
+
+
+def _render(pygame, screen, world : World, background, scale : float = DEFAULT_SCALE):
+    """Draw the world onto any pygame Surface - the window, or an image for savefig().
+    The world is in metres; everything is multiplied by `scale` (pixels per metre) here."""
     width, height = screen.get_size()
     screen.fill(background)
 
     if world.floor is not None:
-        floor_y = int(world.floor.y)
+        floor_y = int(world.floor.y * scale)
         pygame.draw.rect(screen, world.floor.color, (0, floor_y, width, height - floor_y))
 
     for segment in world.segments:
         # A thick line plus a circle at each end - the same rounded shape the physics uses
-        start, end = (segment.start.x, segment.start.y), (segment.end.x, segment.end.y)
-        half = segment.thickness / 2
-        pygame.draw.line(screen, segment.color, start, end, max(1, round(segment.thickness)))
+        start = (segment.start.x * scale, segment.start.y * scale)
+        end = (segment.end.x * scale, segment.end.y * scale)
+        thickness = segment.thickness * scale
+        half = thickness / 2
+        pygame.draw.line(screen, segment.color, start, end, max(1, round(thickness)))
         if half >= 1.5:
             pygame.draw.circle(screen, segment.color, start, half)
             pygame.draw.circle(screen, segment.color, end, half)
 
     for body in world.bodies:
         if body.vertices is not None:                   # box / polygon
-            corners = [(v.x, v.y) for v in body.world_vertices()]
+            corners = [(v.x * scale, v.y * scale) for v in body.world_vertices()]
             if body.filled:
                 pygame.draw.polygon(screen, body.color, corners)
                 # darker edge, so touching boxes of the same color stay separate
@@ -154,7 +170,7 @@ def _render(pygame, screen, world : World, background):
             else:
                 pygame.draw.polygon(screen, body.color, corners, 2)
             continue
-        x, y, r = body.position.x, body.position.y, body.radius
+        x, y, r = body.position.x * scale, body.position.y * scale, body.radius * scale
         line_width = max(1, int(r / 6))
         if body.filled:
             pygame.draw.circle(screen, body.color, (int(x), int(y)), int(r))

@@ -1,4 +1,4 @@
-"""Material presets: ps.Floor(500, 'ice'),  ps.Body((100, 50), material='rubber')."""
+"""Material presets: ps.Floor(10, 'ice'),  ps.Body((2, 1), material='rubber')."""
 
 import difflib
 import math
@@ -12,7 +12,7 @@ class Material:
     friction           - Coulomb friction coefficient (mu)
     restitution        - bounciness, 0 (none) to 1 (perfect)
     rolling_resistance - Crr, how quickly rolling slows down
-    density            - g/cm^3. A body's mass = density * area (think of a 1px-thick disk)
+    density            - g/cm^3 (water = 1). A body's mass = density * area * 1 cm thickness
     color              - default (R, G, B) for drawing
     """
     name : str

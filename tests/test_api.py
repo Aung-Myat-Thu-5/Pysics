@@ -54,7 +54,7 @@ def test_fmt_must_be_a_string():
 # ---------------------------------------------------------------- materials ------------------------
 
 def test_material_sets_physics_and_mass():
-    steel, wood = Body(material='steel', radius=10), Body(material='wood', radius=10)
+    steel, wood = Body(material='steel', radius=0.2), Body(material='wood', radius=0.2)
     assert steel.friction == ps.MATERIALS['steel'].friction
     assert steel.mass > wood.mass                         # same size, denser
     assert Body(material='Steel').material is ps.MATERIALS['steel']   # case-insensitive
@@ -75,14 +75,14 @@ def test_materials_list():
 
 
 def test_floor_shorthand_needs_a_height():
-    assert World(width=800, height=600, floor='ice').floor.y == 600
+    assert World(width=16, height=12, floor='ice').floor.y == 12
     with pytest.raises(ValueError, match="height"):
         World(floor='ice')
 
 
 def test_polyline_makes_connected_segments():
     world = World()
-    segments = world.add_polyline([(0, 0), (100, 50), (200, 50)], 'wood')
+    segments = world.add_polyline([(0, 0), (2, 1), (4, 1)], 'wood')
     assert len(segments) == 2 and world.segments == segments
     assert segments[0].end == segments[1].start
 
@@ -117,9 +117,14 @@ def test_run_every_records_fewer_samples():
 def test_run_until_stops_early():
     world = World()
     ball = world.add_body(Body((0, 0)))
-    hist = ps.run(world, 10, until=lambda w: ball.position.y > 100)
+    hist = ps.run(world, 10, until=lambda w: ball.position.y > 2)     # fallen 2 m
     assert hist.t[-1] < 1
-    assert hist[ball].y[-1] > 100 and hist[ball].y[-2] <= 100
+    assert hist[ball].y[-1] > 2 and hist[ball].y[-2] <= 2
+
+
+def test_mass_comes_from_density_in_kg():
+    ball = Body(radius=0.2, material='rubber')               # rubber: 1.1 g/cm^3 = 1100 kg/m^3
+    assert ball.mass == pytest.approx(1100 * 3.14159265 * 0.2 ** 2 * 0.01)   # a 1 cm thick disk
 
 
 def test_run_rejects_bad_arguments_and_unknown_bodies():
@@ -143,9 +148,9 @@ def headless(monkeypatch):
 
 
 def small_world():
-    world = World(width=200, height=150, floor='wood')
-    world.add_segment((20, 60), (150, 100), 'ice')
-    ball = world.add_body(Body((40, 30), 'r', material='rubber'))
+    world = World(width=4, height=3, floor='wood')          # 4 m x 3 m -> 200 x 150 px
+    world.add_segment((0.4, 1.2), (3, 2), 'ice')
+    ball = world.add_body(Body((0.8, 0.6), 'r', material='rubber'))
     return world, ball
 
 
@@ -157,7 +162,10 @@ def test_savefig_png_and_gif_leave_the_world_unchanged(tmp_path, headless):
     from PIL import Image
     with Image.open(tmp_path / "a.gif") as gif:
         assert gif.n_frames == 5 and gif.size == (200, 150)
-    assert ball.position == ps.Vector2(40, 30)
+    assert ball.position == ps.Vector2(0.8, 0.6)
+    ps.savefig(world, str(tmp_path / "big.png"), scale=100)    # 100 px per metre
+    with Image.open(tmp_path / "big.png") as big:
+        assert big.size == (400, 300)
 
 
 def test_show_opens_and_closes_cleanly(monkeypatch, headless):

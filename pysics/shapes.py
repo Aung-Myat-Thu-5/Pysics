@@ -1,48 +1,68 @@
 """Boxes and custom (convex polygon) shapes.
 
-    ps.Box((400, 300), 80, 40, 'tab:blue', material='wood')        # center, width, height
-    ps.Polygon([(100, 100), (160, 100), (130, 50)], 'gold')         # corner points, in pixels
+    ps.Box((8, 6), 1.6, 0.8, 'tab:blue', material='wood')          # center, width, height (m)
+    ps.Polygon([(2, 2), (3.2, 2), (2.6, 1)], 'gold')                # corner points, in metres
 
 Both return a normal ps.Body - everything Body accepts (velocity, material, static, angle ...)
 works the same. Body.position is the shape's center of mass.
 """
 
+from __future__ import annotations
+
 import math
+from typing import TYPE_CHECKING
 
 from .vector_math import Vector2, as_vector
 
+if TYPE_CHECKING:                     # only for editor hints (body.py imports this module)
+    from .body import Body
+    from .materials import Material
 
-def Box(center, width : float, height : float, fmt : str = None, **options):
+
+def Box(center : Vector2 | tuple, width : float, height : float, fmt : str = None, *,
+        velocity : Vector2 | tuple = None, material : str | Material = None,
+        mass : float = None, static : bool = False, friction : float = None,
+        restitution : float = None, rolling_resistance : float = None, color = None,
+        angle : float = 0.0, angular_velocity : float = 0.0,
+        fixed_rotation : bool = False) -> Body:
     """A rectangle. `center` is its middle (also its center of mass); angle= tilts it,
     in radians, clockwise on screen.
 
-        ps.Box((400, 300), 80, 40)                          # 80 wide, 40 tall
-        ps.Box((400, 300), 80, 40, 'r-', material='steel', angle=math.radians(30))
+        ps.Box((8, 6), 1.6, 0.8)                            # 1.6 m wide, 0.8 m tall
+        ps.Box((8, 6), 1.6, 0.8, 'r-', material='steel', angle=math.radians(30))
     """
     from .body import Body
     if width <= 0 or height <= 0:
         raise ValueError(f"Box width and height must be positive, got {width} x {height}")
     w, h = width / 2, height / 2
     vertices = [Vector2(-w, -h), Vector2(w, -h), Vector2(w, h), Vector2(-w, h)]
-    return Body(center, fmt, vertices=vertices, **options)
+    return Body(center, fmt, vertices=vertices, velocity=velocity, material=material, mass=mass,
+                static=static, friction=friction, restitution=restitution,
+                rolling_resistance=rolling_resistance, color=color, angle=angle,
+                angular_velocity=angular_velocity, fixed_rotation=fixed_rotation)
 
 
-def Polygon(points, fmt : str = None, **options):
-    """A custom convex shape through `points` (in pixels, in order around the edge, either
+def Polygon(points : list, fmt : str = None, *,
+            velocity : Vector2 | tuple = None, material : str | Material = None,
+            mass : float = None, static : bool = False, friction : float = None,
+            restitution : float = None, rolling_resistance : float = None, color = None,
+            angle : float = 0.0, angular_velocity : float = 0.0,
+            fixed_rotation : bool = False) -> Body:
+    """A custom convex shape through `points` (in metres, in order around the edge, either
     direction). The body's position becomes the shape's center of mass.
 
-        ps.Polygon([(100, 100), (160, 100), (130, 50)], 'gold')                 # triangle
-        ps.Polygon([(0, 0), (80, 0), (100, 40), (40, 70), (-20, 40)], material='rubber')
+        ps.Polygon([(2, 2), (3.2, 2), (2.6, 1)], 'gold')                        # triangle
+        ps.Polygon([(0, 0), (1.6, 0), (2, 0.8), (0.8, 1.4), (-0.4, 0.8)], material='rubber')
 
     Moving shapes must be convex (no dents). For a dented, fixed shape - a cup, a bowl -
     use world.add_polyline(points, closed=True) instead.
     """
     from .body import Body
-    if 'position' in options:
-        raise TypeError("ps.Polygon takes corner points, not a position - "
-                        "the position is computed (the shape's center of mass)")
     centroid, local = polygon_from_points(points)
-    return Body(centroid, fmt, vertices=local, **options)
+    return Body(centroid, fmt, vertices=local, velocity=velocity, material=material, mass=mass,
+                static=static, friction=friction, restitution=restitution,
+                rolling_resistance=rolling_resistance, color=color, angle=angle,
+                angular_velocity=angular_velocity, fixed_rotation=fixed_rotation)
 
 
 # ------------------------------------------------------------------ geometry helpers ---------

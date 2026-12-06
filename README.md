@@ -1,13 +1,13 @@
 # Pysics
 
 **A small 2D physics engine for Python with a matplotlib-style API.**
-Describe a world in a few lines, then `ps.show(world)`, and it runs.
+Describe a world in a few lines, in real units (metres, seconds, kilograms), then `ps.show(world)`, and it runs.
 
 ```python
 import pysics as ps
 
-world = ps.World(width=800, height=400, floor='wood')
-world.add_body(ps.Body((100, 80), 'r', velocity=(250, 0), material='rubber', radius=20))
+world = ps.World(width=16, height=8, floor='wood')        # a 16 m x 8 m world
+world.add_body(ps.Body((2, 1.6), 'r', velocity=(5, 0), material='rubber', radius=0.4))
 ps.show(world)
 ```
 
@@ -49,6 +49,7 @@ ps.show(world)
 - **One line to watch it:** `ps.show(world)` opens a window and runs the simulation, like `plt.show()`.
 - **One line to save it:** `ps.savefig(world, 'out.gif')` writes a PNG or an animated GIF, like `plt.savefig()`.
 - **One line to measure it:** `hist = ps.run(world, 5)` records positions, speeds and energies, ready for `plt.plot(hist.t, hist[ball].y)`.
+- **SI units:** positions in metres, speeds in m/s, masses in kg, gravity 9.81 m/s². Numbers go straight into textbook formulas; the viewer turns metres into pixels for you.
 - **matplotlib-style shorthand:** format strings (`'r'`, `'b-'`, `'tab:orange.'`) and named colors.
 - **12 material presets:** `'ice'`, `'wood'`, `'rubber'`, `'steel'`, `'sand'`, ... Real surfaces mix: a steel ball barely bounces on sand.
 - **Realistic contacts:** bouncing, Coulomb friction, spinning, rolling, and rolling resistance.
@@ -57,7 +58,7 @@ ps.show(world)
 - **Floors, walls, ramps and polylines** to build marble runs, bowls, funnels and stairs.
 - **A scene editor:** `python -m pysics` opens a window where you place shapes with the mouse and get the code, so you never have to guess coordinates.
 - **Pure Python physics:** no NumPy, no C extensions. `pygame-ce` is only needed to draw.
-- **Checked against textbook physics:** free fall, sliding, rolling, collisions and ramps all match the formulas, with 81 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
+- **Checked against textbook physics:** free fall, sliding, rolling, collisions and ramps all match the formulas, with 82 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
 
 ---
 
@@ -87,11 +88,11 @@ python examples/bouncing_balls.py
 ```python
 import pysics as ps
 
-# 1. A world: 800x400 pixels with a wooden floor along the bottom
-world = ps.World(width=800, height=400, floor='wood')
+# 1. A world: 16 m wide, 8 m tall, with a wooden floor along the bottom
+world = ps.World(width=16, height=8, floor='wood')
 
-# 2. A red rubber ball, thrown to the right
-world.add_body(ps.Body((100, 80), 'r', velocity=(250, 0), material='rubber', radius=20))
+# 2. A red rubber ball (radius 0.4 m) at x = 2 m, y = 1.6 m, thrown right at 5 m/s
+world.add_body(ps.Body((2, 1.6), 'r', velocity=(5, 0), material='rubber', radius=0.4))
 
 # 3. Watch it
 ps.show(world)
@@ -110,20 +111,22 @@ The ball falls, bounces lower each time, starts **spinning** as it lands (watch 
 ### 1. The world
 A `World` holds everything and moves it forward in time.
 
+**Units:** everything you give Pysics is in **SI units**: metres, seconds, kilograms (so m/s for speeds, rad/s for spin, N for forces). The engine computes in SI too. Only the window converts to pixels, at 50 px per metre by default, so a 16 m × 12 m world fills an 800 × 600 window. **y points down**, like the screen, so gravity is (0, +9.81).
+
 ```python
 import pysics as ps
 
 world = ps.World()                                        # open space, normal gravity
-world = ps.World(width=800, height=600)                   # a box with 4 walls
-world = ps.World(width=800, height=600, floor='ice')      # ice floor along the bottom
-world = ps.World(width=800, height=600, gravity=(0, 200)) # weaker gravity (moon-like)
+world = ps.World(width=16, height=12)                     # a 16 m x 12 m box with 4 walls
+world = ps.World(width=16, height=12, floor='ice')        # ice floor along the bottom
+world = ps.World(width=16, height=12, gravity=(0, 1.62))  # the Moon's gravity
 world = ps.World(gravity=(0, 0))                          # no gravity: outer space
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| `gravity` | `(0, 490.5)` | px/s². That's 9.81 m/s² at 50 px per meter. **y points down.** |
-| `width`, `height` | `None` | Size of the box. Each one given adds walls; leave out for open space. |
+| `gravity` | `(0, 9.81)` | m/s². **y points down**, so positive y is downward. |
+| `width`, `height` | `None` | Size of the box in metres. Each one given adds walls; leave out for open space. |
 | `floor` | `None` | A material name (`'wood'`) or a `ps.Floor(...)`. |
 | `restitution` | `0.7` | Bounciness of the walls, and of bodies without a material. |
 | `friction` | `0.3` | Ball-vs-ball friction for bodies without a material. |
@@ -133,25 +136,25 @@ world = ps.World(gravity=(0, 0))                          # no gravity: outer sp
 Every body is a solid disk.
 
 ```python
-ball = world.add_body(ps.Body((400, 100)))                  # white ball at x=400, y=100
-ball = world.add_body(ps.Body((400, 100), radius=30))       # bigger
-ball = world.add_body(ps.Body((400, 100), velocity=(200, -300)))   # thrown right and up
-ball = world.add_body(ps.Body((400, 100), mass=5))          # explicit mass
-peg  = world.add_body(ps.Body((400, 300), static=True))     # never moves: an obstacle
-puck = world.add_body(ps.Body((400, 100), fixed_rotation=True))    # never spins: slides
-spin = world.add_body(ps.Body((400, 100), angular_velocity=10))    # spinning, rad/s
+ball = world.add_body(ps.Body((8, 2)))                      # white ball at x = 8 m, y = 2 m
+ball = world.add_body(ps.Body((8, 2), radius=0.6))          # bigger: radius 0.6 m
+ball = world.add_body(ps.Body((8, 2), velocity=(4, -6)))    # thrown right and up, in m/s
+ball = world.add_body(ps.Body((8, 2), mass=5))              # explicit mass: 5 kg
+peg  = world.add_body(ps.Body((8, 6), static=True))         # never moves: an obstacle
+puck = world.add_body(ps.Body((8, 2), fixed_rotation=True)) # never spins: slides
+spin = world.add_body(ps.Body((8, 2), angular_velocity=10)) # spinning, rad/s
 ```
 
 `add_body` returns the body, so you can read it later: `ball.position`, `ball.velocity`, `ball.angle`.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `position` | `(0, 0)` | Center, in px. A tuple or `ps.Vector2`. |
+| `position` | `(0, 0)` | Center, in m. A tuple or `ps.Vector2`. |
 | `fmt` | `None` | 2nd argument: format string, see [section 3](#3-format-strings-and-colors). |
-| `velocity` | `(0, 0)` | px/s |
-| `radius` | `10` | px |
+| `velocity` | `(0, 0)` | m/s |
+| `radius` | `0.2` | m |
 | `material` | `None` | `'rubber'`, `'steel'`, ... see [section 4](#4-materials). |
-| `mass` | density × area | Without a material, the density is 1. |
+| `mass` | density × area × 1 cm | kg. Bodies count as 1 cm thick plates: a 0.2 m rubber ball is 1.4 kg. Without a material the density is 1 g/cm³ (water). |
 | `static` | `False` | `True` = never moves (the same as `mass=0`). |
 | `friction`, `restitution`, `rolling_resistance` | from the material | Override one property. |
 | `color` | white | Any [color](#colors). Overrides the color from `fmt` or the material. |
@@ -164,14 +167,14 @@ spin = world.add_body(ps.Body((400, 100), angular_velocity=10))    # spinning, r
 Like `plt.plot(x, y, 'r--')`, the second argument of `Body` is a short **format string**: `[color][style]`.
 
 ```python
-ps.Body((60, 80),  'r')          # red, filled
-ps.Body((160, 80), 'r-')         # red outline only
-ps.Body((250, 80), 'r.')         # red, no spin spoke
-ps.Body((350, 80), 'r-.')        # red outline, no spoke
-ps.Body((450, 80), 'tab:blue')   # matplotlib's default blue
-ps.Body((550, 80), 'gold-')      # gold outline
-ps.Body((640, 80), '#2ecc71')    # any hex color
-ps.Body((740, 80), 'w.')         # white, no spoke
+ps.Body((1.2, 1.6), 'r')         # red, filled
+ps.Body((3.2, 1.6), 'r-')        # red outline only
+ps.Body((5, 1.6), 'r.')          # red, no spin spoke
+ps.Body((7, 1.6), 'r-.')         # red outline, no spoke
+ps.Body((9, 1.6), 'tab:blue')    # matplotlib's default blue
+ps.Body((11, 1.6), 'gold-')      # gold outline
+ps.Body((12.8, 1.6), '#2ecc71')  # any hex color
+ps.Body((14.8, 1.6), 'w.')       # white, no spoke
 ```
 
 ![Format strings](docs/images/fmt_strings.png)
@@ -200,10 +203,10 @@ Typos get a helpful message: `ValueError: Unknown color 'rd'. Did you mean 'red'
 A material sets **friction, bounciness, rolling resistance, density (mass) and color** in one word.
 
 ```python
-ps.Body((100, 50), material='steel')             # heavy, rolls far, bounces a little
-ps.Body((100, 50), material='superball')         # very bouncy
-ps.Body((100, 50), material='rubber', restitution=0.3)   # rubber, but less bouncy
-ps.Floor(500, 'ice')                             # slippery floor
+ps.Body((2, 1), material='steel')                # heavy, rolls far, bounces a little
+ps.Body((2, 1), material='superball')            # very bouncy
+ps.Body((2, 1), material='rubber', restitution=0.3)   # rubber, but less bouncy
+ps.Floor(10, 'ice')                              # slippery floor at y = 10 m
 ```
 
 Below, the same rubber ball is dropped on **concrete, wood, carpet and sand**:
@@ -225,7 +228,7 @@ Below, the same rubber ball is dropped on **concrete, wood, carpet and sand**:
 | `sand` | 0.6 | 0.05 | 0.2 | 1.6 |
 | `mud` | 0.3 | 0.0 | 0.3 | 1.8 |
 
-`ps.materials()` lists the names. The values are realistic approximations, not lab measurements.
+`ps.materials()` lists the names. The values are realistic approximations, not lab measurements. Mass = density × area × 1 cm thickness (the world is flat, so bodies are thin plates).
 
 **When two materials touch, they mix**, like real surfaces:
 - **friction** and **restitution**: geometric mean √(a·b). Rubber on ice is grippier than ice on ice; a steel ball barely bounces on sand.
@@ -236,29 +239,29 @@ Make your own:
 ```python
 bouncy_wood = ps.Material('bouncy wood', friction=0.4, restitution=0.9,
                           rolling_resistance=0.01, density=0.6, color=(200, 150, 90))
-ps.Body((100, 50), material=bouncy_wood)
+ps.Body((2, 1), material=bouncy_wood)
 ```
 
 ### 5. Floors
 A floor is a flat, infinite horizontal surface. Nothing can fall through it, however fast it moves.
 
 ```python
-ps.World(width=800, height=600, floor='wood')            # along the bottom (y = height)
-ps.World(width=800, height=600, floor=ps.Floor(450, 'ice'))   # at y = 450
-ps.Floor(450, 'ice', friction=0.2)                       # ice, but grippier
-ps.Floor(450, friction=0.4, restitution=0.6)             # no preset: just numbers
-ps.Floor(450, 'grass', color='darkgray')                 # change the look
+ps.World(width=16, height=12, floor='wood')              # along the bottom (y = height)
+ps.World(width=16, height=12, floor=ps.Floor(9, 'ice'))  # at y = 9 m
+ps.Floor(9, 'ice', friction=0.2)                         # ice, but grippier
+ps.Floor(9, friction=0.4, restitution=0.6)               # no preset: just numbers
+ps.Floor(9, 'grass', color='darkgray')                   # change the look
 ```
 
 ### 6. Ramps and walls
 Segments are static lines with rounded ends, for ramps, walls, bowls and funnels.
 
 ```python
-world = ps.World(width=800, height=400)
-world.add_segment((40, 80), (760, 260), 'wood', thickness=6)     # wooden ramp
-world.add_segment((40, 200), (760, 380), 'ice', thickness=6)     # ice ramp
-world.add_body(ps.Body((60, 50), 'tab:orange', material='rubber', radius=18))    # rolls
-world.add_body(ps.Body((60, 170), 'c', material='steel', radius=18, fixed_rotation=True))  # slides
+world = ps.World(width=16, height=8)
+world.add_segment((0.8, 1.6), (15.2, 5.2), 'wood', thickness=0.12)   # wooden ramp
+world.add_segment((0.8, 4), (15.2, 7.6), 'ice', thickness=0.12)      # ice ramp
+world.add_body(ps.Body((1.2, 1), 'tab:orange', material='rubber', radius=0.36))    # rolls
+world.add_body(ps.Body((1.2, 3.4), 'c', material='steel', radius=0.36, fixed_rotation=True))  # slides
 ps.show(world)
 ```
 
@@ -268,11 +271,11 @@ ps.show(world)
 
 Connected segments through a list of points:
 ```python
-world.add_polyline([(0, 480), (180, 580), (620, 580), (800, 480)], 'concrete')   # a bowl
-world.add_polyline([(100, 100), (200, 100), (200, 150), (300, 150), (300, 200)]) # stairs
+world.add_polyline([(0, 9.6), (3.6, 11.6), (12.4, 11.6), (16, 9.6)], 'concrete')   # a bowl
+world.add_polyline([(2, 2), (4, 2), (4, 3), (6, 3), (6, 4)])                        # stairs
 ```
 
-Segments take the same options as floors (`material`, `friction`, `restitution`, `rolling_resistance`, `color`), plus `thickness` (default 4 px).
+Segments take the same options as floors (`material`, `friction`, `restitution`, `rolling_resistance`, `color`), plus `thickness` (default 0.08 m).
 
 ### 7. Boxes and custom shapes
 `ps.Box` and `ps.Polygon` make bodies with corners. They take every option a `Body` takes (`velocity`, `material`, `static`, `angle`, ...).
@@ -281,15 +284,15 @@ Segments take the same options as floors (`material`, `friction`, `restitution`,
 import math
 import pysics as ps
 
-world = ps.World(width=800, height=600, floor=ps.Floor(560, 'wood'))
+world = ps.World(width=16, height=12, floor=ps.Floor(11.2, 'wood'))
 
-world.add_body(ps.Box((400, 300), 80, 40))                        # center, width, height
-world.add_body(ps.Box((400, 200), 80, 40, 'tab:blue', material='wood', angle=math.radians(20)))
-world.add_body(ps.Box((600, 500), 40, 120, 'lightgray', static=True))   # a fixed pillar
+world.add_body(ps.Box((8, 6), 1.6, 0.8))                          # center, width, height (m)
+world.add_body(ps.Box((8, 4), 1.6, 0.8, 'tab:blue', material='wood', angle=math.radians(20)))
+world.add_body(ps.Box((12, 10), 0.8, 2.4, 'lightgray', static=True))    # a fixed pillar
 
-world.add_body(ps.Polygon([(100, 100), (160, 100), (130, 50)], 'gold'))  # triangle: list the corners
-world.add_body(ps.Polygon([(200, 50), (260, 60), (270, 100), (230, 120), (190, 90)],
-                          'tab:green', material='rubber'))                # any convex shape
+world.add_body(ps.Polygon([(2, 2), (3.2, 2), (2.6, 1)], 'gold'))        # triangle: list the corners
+world.add_body(ps.Polygon([(4, 1), (5.2, 1.2), (5.4, 2), (4.6, 2.4), (3.8, 1.8)],
+                          'tab:green', material='rubber'))              # any convex shape
 ps.show(world)
 ```
 
@@ -298,14 +301,14 @@ ps.show(world)
 *[examples/boxes.py](examples/boxes.py): a steel ball hits a tower of planks, crates slide down ice, and polygons tumble into a steel cup.*
 
 - **`ps.Box(center, width, height)`**: `center` is the middle of the box. `angle` tilts it (radians, clockwise on screen).
-- **`ps.Polygon(points)`**: corners in pixels, in order around the edge (either direction). The body's `position` becomes the shape's **center of mass**.
+- **`ps.Polygon(points)`**: corners in metres, in order around the edge (either direction). The body's `position` becomes the shape's **center of mass**.
 - Mass is density × area, and the moment of inertia is computed from the shape, so a long plank is harder to spin than a cube.
 - Boxes don't roll: a box pushed along the floor **slides** and stops after v²/(2μg). A tall box on a grippy slope **tips over** once tan θ > width/height.
 - Moving shapes must be **convex** (no dents). For a fixed shape of any outline, such as a cup, use a closed polyline:
 
 ```python
-world.add_polyline([(560, 380), (600, 470), (700, 470), (740, 380)], 'steel')   # an open cup
-world.add_polyline([(0, 0), (100, 0), (50, 40), (100, 80), (0, 80)], closed=True)   # closed outline
+world.add_polyline([(11.2, 7.6), (12, 9.4), (14, 9.4), (14.8, 7.6)], 'steel')   # an open cup
+world.add_polyline([(0, 0), (2, 0), (1, 0.8), (2, 1.6), (0, 1.6)], closed=True)   # closed outline
 ```
 
 Tired of guessing coordinates? Draw the scene with the [scene editor](#12-the-scene-editor).
@@ -319,9 +322,9 @@ Bodies spin, and friction acts on the **point that touches the surface**, not on
 - On a slope, a ball rolls down at ⅔·g·sinθ, and a puck slides at g(sinθ − μ cosθ). A puck stays put if μ > tanθ.
 
 ```python
-world = ps.World(width=800, height=300, floor='concrete')
-world.add_body(ps.Body((50, 280), 'r', velocity=(400, 0), material='rubber'))           # rolls far
-world.add_body(ps.Body((50, 240), 'c', velocity=(400, 0), fixed_rotation=True))  # slides, stops quickly
+world = ps.World(width=16, height=6, floor='concrete')
+world.add_body(ps.Body((1, 5.6), 'r', velocity=(8, 0), material='rubber'))           # rolls far
+world.add_body(ps.Body((1, 4.8), 'c', velocity=(8, 0), fixed_rotation=True))  # slides, stops quickly
 ps.show(world)
 ```
 
@@ -329,9 +332,9 @@ ps.show(world)
 Bodies collide with each other automatically: they bounce, push, and spin each other on glancing hits.
 
 ```python
-world = ps.World(width=800, height=200, gravity=(0, 0), restitution=1.0)
-world.add_body(ps.Body((100, 100), 'r', velocity=(300, 0), radius=25))
-world.add_body(ps.Body((400, 100), 'b', radius=25))      # same mass: they swap velocities
+world = ps.World(width=16, height=4, gravity=(0, 0), restitution=1.0)
+world.add_body(ps.Body((2, 2), 'r', velocity=(6, 0), radius=0.5))
+world.add_body(ps.Body((8, 2), 'b', radius=0.5))         # same mass: they swap velocities
 ps.show(world)
 ```
 
@@ -342,7 +345,8 @@ ps.show(world)
 ### 10. Showing and saving
 
 ```python
-ps.show(world)                                  # window sized to the world (or 800x600)
+ps.show(world)                                  # window sized to the world: 50 px per metre
+ps.show(world, scale=100)                       # zoom in: 100 px per metre
 ps.show(world, background='white', title='My experiment', fps=60)
 
 ps.savefig(world, 'start.png')                  # picture of the world as it is now
@@ -356,6 +360,8 @@ ps.savefig(world, 'movie.gif', duration=5)      # 5-second animated GIF
 | `Space` | pause / resume |
 | `Esc` | quit |
 
+`scale` (pixels per metre) only changes the picture, never the physics. A world without a width and height opens an 800 × 600 window.
+
 `show` blocks until the window is closed, like `plt.show()`. `savefig` never opens a window and **doesn't change your world**; it simulates a copy. Every image in this README was made with `savefig` ([docs/make_images.py](docs/make_images.py)).
 
 ### 11. Recording data and plotting
@@ -365,13 +371,13 @@ ps.savefig(world, 'movie.gif', duration=5)      # 5-second animated GIF
 import matplotlib.pyplot as plt
 import pysics as ps
 
-world = ps.World(width=800, height=600, restitution=0.7)
-ball = world.add_body(ps.Body((400, 100)))
+world = ps.World(width=16, height=12, restitution=0.7)
+ball = world.add_body(ps.Body((8, 2)))
 
 hist = ps.run(world, 5)                # 5 seconds, recorded every step
 
 plt.plot(hist.t, hist[ball].y)         # y position over time
-plt.xlabel('time (s)'); plt.ylabel('y (px)')
+plt.xlabel('time (s)'); plt.ylabel('y (m)')
 plt.gca().invert_yaxis()               # y points down in Pysics - flip it so "up" is up
 plt.show()
 ```
@@ -380,11 +386,11 @@ plt.show()
 
 | Attribute | Meaning |
 |---|---|
-| `x`, `y` | position (px) |
-| `vx`, `vy`, `speed` | velocity (px/s) |
+| `x`, `y` | position (m) |
+| `vx`, `vy`, `speed` | velocity (m/s) |
 | `angle`, `angular_velocity` | rotation (rad, rad/s) |
-| `kinetic_energy` | ½mv² + ½Iω² (moving + spinning) |
-| `potential_energy` | gravity's stored energy, measured from y = 0 |
+| `kinetic_energy` | ½mv² + ½Iω² (moving + spinning), in joules |
+| `potential_energy` | gravity's stored energy, measured from y = 0, in joules |
 | `energy` | kinetic + potential. `hist.energy` is the total over all bodies. |
 
 ```python
@@ -402,8 +408,8 @@ hist = ps.run(world, 60, until=lambda w: ball.velocity.x <= 0)   # stop as soon 
 For full control, call `world.step(dt)` yourself. It moves time forward by `dt` seconds:
 
 ```python
-world = ps.World(floor=ps.Floor(500, 'wood'))
-ball = world.add_body(ps.Body((0, 100)))
+world = ps.World(floor=ps.Floor(10, 'wood'))
+ball = world.add_body(ps.Body((0, 2)))
 
 for _ in range(120):                   # 1 second at dt = 1/120
     world.step(1 / 120)
@@ -418,8 +424,8 @@ Useful values on a body: `position`, `velocity`, `angle`, `angular_velocity`, `m
 Figuring out coordinates by hand is tedious. The editor lets you place shapes with the mouse and writes the code for you:
 
 ```bash
-python -m pysics                            # 800 x 600 canvas
-python -m pysics --width 1000 --height 500
+python -m pysics                            # a 16 m x 12 m world
+python -m pysics --width 20 --height 10     # world size in metres
 pysics-editor                               # the same, once installed with pip install -e .
 ```
 
@@ -439,16 +445,16 @@ pysics-editor                               # the same, once installed with pip 
 2. Choose a **color**, a **material** and **Static** before drawing, or select a shape and change them.
 3. **Get code** shows the script, copies it to the clipboard and prints it in the terminal. **Run** opens the scene in `ps.show` right away. **Save as .py** writes it to a file.
 
-The status bar always shows the mouse position, and "Snap to 10 px grid" keeps the numbers round. The editor generates code like this:
+The status bar always shows the mouse position in metres, and "Snap to 0.2 m grid" keeps the numbers round. The editor generates code like this:
 
 ```python
 import pysics as ps
 
-world = ps.World(width=800, height=600, floor=ps.Floor(540, 'wood'))
-world.add_segment((40, 150), (420, 300), 'ice')
-world.add_body(ps.Body((80, 100), 'red', material='rubber', radius=20))
-world.add_body(ps.Box((610, 505), 100, 70, 'tab:blue', material='wood'))
-world.add_body(ps.Polygon([(450, 100), (520, 100), (480, 40)], 'gold'))
+world = ps.World(width=16, height=12, floor=ps.Floor(10.8, 'wood'))
+world.add_segment((0.8, 3), (8.4, 6), 'ice')
+world.add_body(ps.Body((1.6, 2), 'red', material='rubber', radius=0.4))
+world.add_body(ps.Box((12.2, 10.1), 2, 1.4, 'tab:blue', material='wood'))
+world.add_body(ps.Polygon([(9, 2), (10.4, 2), (9.6, 0.8)], 'gold'))
 
 ps.show(world)
 ```
@@ -483,15 +489,15 @@ import pysics as ps
 import matplotlib.pyplot as plt                    # only for plotting ps.run data
 
 # ---- World ------------------------------------------------------------------------------
-world = ps.World(width=800, height=600)            # box with walls
-world = ps.World(width=800, height=600, floor='wood')
+world = ps.World(width=16, height=12)              # 16 m x 12 m box with walls
+world = ps.World(width=16, height=12, floor='wood')
 world = ps.World(gravity=(0, 0))                   # no gravity
 
 # ---- Bodies ---------------------------------------------------------------------------
-world.add_body(ps.Body((x, y)))                    # white ball
+world.add_body(ps.Body((x, y)))                    # white ball, x and y in metres
 world.add_body(ps.Body((x, y), 'r'))               # red      'r-' outline   'r.' no spoke
 world.add_body(ps.Body((x, y), material='rubber')) # material preset
-world.add_body(ps.Body((x, y), velocity=(vx, vy), radius=20, mass=5))
+world.add_body(ps.Body((x, y), velocity=(vx, vy), radius=0.4, mass=5))   # m/s, m, kg
 world.add_body(ps.Body((x, y), static=True))       # immovable obstacle
 world.add_body(ps.Body((x, y), fixed_rotation=True))   # slides, never spins
 world.add_body(ps.Box((x, y), w, h, 'b', angle=0.3))  # box: center, width, height
@@ -499,12 +505,13 @@ world.add_body(ps.Polygon([(x1, y1), (x2, y2), (x3, y3)], 'gold'))   # convex sh
 
 # ---- Surfaces ----------------------------------------------------------------------------
 ps.Floor(y, 'ice')                                 # floor at height y
-world.add_segment((x1, y1), (x2, y2), 'wood', thickness=6)   # ramp / wall
+world.add_segment((x1, y1), (x2, y2), 'wood', thickness=0.12)   # ramp / wall
 world.add_polyline([(x1, y1), (x2, y2), (x3, y3)], 'concrete')
 world.add_polyline(points, closed=True)            # fixed outline of any shape
 
 # ---- Run ---------------------------------------------------------------------------------
 ps.show(world)                                     # window: R reset, Space pause, Esc quit
+ps.show(world, scale=100)                          # 100 px per metre (default 50)
 ps.savefig(world, 'pic.png', t=1.0)                # image after 1 s
 ps.savefig(world, 'movie.gif', duration=4)         # animated GIF
 world.step(1 / 120)                                # advance 1/120 s yourself
@@ -533,10 +540,10 @@ python -m pysics                                   # scene editor: draw it, get 
 
 | Conventions | |
 |---|---|
-| Units | pixels, seconds, radians. Gravity default 490.5 px/s² (= 9.81 m/s² at 50 px/m). |
+| Units | **SI**: metres, seconds, kilograms, radians. Gravity default 9.81 m/s². The window draws 50 px per metre. |
 | Axes | x to the right, **y down** (like screen coordinates). |
 | Angles | positive = **clockwise** on screen. |
-| Mass | density × π r² (density 1 without a material). `mass=0` or `static=True` = immovable. |
+| Mass | kg: density × area × 1 cm (density 1 g/cm³ without a material). `mass=0` or `static=True` = immovable. |
 | Time step | `ps.show` steps at a fixed 1/120 s, whatever the frame rate. |
 
 ---
@@ -555,10 +562,12 @@ Each call to `world.step(dt)`:
    - Floors and segments use the same solver: a segment contact is a flat surface at the nearest point on the segment.
 4. **Boxes and polygons** use the **Separating Axis Theorem**: two convex shapes overlap only if no edge direction separates them. The edge that overlaps least gives the contact normal, and clipping the other shape's nearest edge against it gives up to **two contact points** (a box lying flat touches at both corners).
    - The two points are solved **together** (a 2×2 "block" solve). Solving them one after another would tilt the box before the second point is handled, so a box landing flat would start to spin.
-   - A corner hovering within 0.5 px of a surface still counts as a contact (a *speculative* contact). It may only move in as far as its gap. Without this, a resting box rocks from corner to corner.
+   - A corner hovering within 1 cm of a surface still counts as a contact (a *speculative* contact). It may only move in as far as its gap. Without this, a resting box rocks from corner to corner.
    - Friction over all solver passes is limited by μ × the **total** normal push of the step, the Coulomb law. Without that limit, a box on a slope creeps downhill.
 
 The window runs physics at a **fixed time step** (1/120 s) using an accumulator, separate from the drawing frame rate. That keeps results the same on fast and slow computers.
+
+All physics happens in SI units. Drawing is the only place where metres become pixels (`ps.show(scale=50)`), so zooming the picture can never change the result.
 
 ---
 
@@ -567,29 +576,29 @@ The test suite ([tests/test_physics.py](tests/test_physics.py)) sets up classic 
 
 | Experiment | Pysics | Theory |
 |---|---|---|
-| Light and heavy body dropped for 1 s | both 247.29 px | same for both masses (Galileo); ½gt² = 245.25 (the gap is the Euler time step) |
-| Puck sliding at 300 px/s, μ = 0.4 | stops after 230.6 px | v²/(2μg) = 229.4 px |
-| Ball starts sliding, then rolls | rolls at 200.0 px/s | ⅔ × 300 = 200 (solid disk) |
+| Light and heavy body dropped for 1 s | both 4.946 m | same for both masses (Galileo); ½gt² = 4.905 m (the gap is the Euler time step) |
+| Puck sliding at 6 m/s, μ = 0.4 | stops after 4.612 m | v²/(2μg) = 4.587 m |
+| Ball starts sliding at 6 m/s, then rolls | rolls at 4.000 m/s | ⅔ × 6 = 4 m/s (solid disk) |
 | Rolling ball, rolling resistance 0.05 | stops after 12.24 s | v / (⅔·Crr·g) = 12.23 s |
-| Ball rolls down a 30° ramp, 1 s | 163.5 px/s | ⅔·g·sin 30° = 163.5 |
-| Puck slides down a 30° ice ramp, 1 s | 232.5 px/s | g(sin 30° − μ cos 30°) = 232.5 |
-| Puck on a 10° slope, μ = 0.5 | moves 0.000 px | stays (μ > tan 10°) |
-| Mass 1 hits mass 3 head-on, e = 1 | −50.00 and +50.00 | −50 and +50, momentum conserved |
+| Ball rolls down a 30° ramp, 1 s | 3.270 m/s | ⅔·g·sin 30° = 3.270 m/s |
+| Puck slides down a 30° ice ramp, 1 s | 4.650 m/s | g(sin 30° − μ cos 30°) = 4.650 m/s |
+| Puck on a 10° slope, μ = 0.5 | moves 0.000 mm in 2 s | stays (μ > tan 10°) |
+| 1 kg hits 3 kg head-on at 2 m/s, e = 1 | −1.000 and +1.000 m/s | −1 and +1 m/s, momentum conserved |
 | Equal masses head-on, e = 1 | velocities swap | velocities swap (Newton's cradle) |
-| Stack of 5 balls on a floor | moves 0.0000 px in 1 s | stays still |
-| Box sliding at 300 px/s, μ = 0.4 | stops after 230.6 px | v²/(2μg) = 229.4 px (a box can't roll) |
-| Box slides down a 30° ramp, μ = 0.2, 1 s | 160.3 px/s | g(sin 30° − μ cos 30°) = 160.3 |
-| Box on a 10° slope, μ = 0.5 | moves 0.0000 px in 2 s | stays (μ > tan 10°) |
-| Tall box (20×60) on a grippy slope | stands at 12°, tips at 25° | tips when tan θ > w/h, i.e. above 18.4° |
-| Stack of 5 boxes | moves 0.0000 px in 1 s | stays still |
+| Stack of 5 balls on a floor | moves 0.0000 mm in 1 s | stays still |
+| Box sliding at 6 m/s, μ = 0.4 | stops after 4.612 m | v²/(2μg) = 4.587 m (a box can't roll) |
+| Box slides down a 30° ramp, μ = 0.2, 1 s | 3.206 m/s | g(sin 30° − μ cos 30°) = 3.206 m/s |
+| Box on a 10° slope, μ = 0.5 | moves 0.0000 mm in 2 s | stays (μ > tan 10°) |
+| Tall box (0.4 m × 1.2 m) on a grippy slope | stands at 12°, tips at 25° | tips when tan θ > w/h, i.e. above 18.4° |
+| Stack of 5 boxes | moves 0.0000 mm in 1 s | stays still |
 | Ball hits a box off-center, e = 1 | momentum, angular momentum and energy unchanged | all conserved |
 | Bouncing ball, e = 0.7 | each peak is 0.49 × the last | e² = 0.49 |
-| Energy in free flight, 2 s | loses 629,864 (0.85 %) | ½mg²dt² per step = 629,869: the known Euler error |
+| Energy in free flight, 2 s (1.26 kg ball) | loses 1.0078 J (0.85 %) | ½mg²dt² per step = 1.0078 J: the known Euler error |
 
 Run it yourself:
 ```bash
 pip install pytest
-python -m pytest              # 81 tests: physics, shapes, editor, API, window and images
+python -m pytest              # 82 tests: physics, shapes, editor, API, window and images
 python tests/physics_checks.py   # the printed report
 ```
 
@@ -625,11 +634,11 @@ Pysics/
 - Moving shapes are circles and **convex** polygons. Dented shapes can only be fixed outlines (`add_polyline`). Floors are horizontal; use segments for slopes.
 - Walls (the world's edges) are frictionless. Use a floor for a surface with friction.
 - Collision detection checks every pair (O(n²)), in pure Python. Smooth up to about 100 balls, or about 30 boxes (polygons cost more: up to two contact points each, plus the corner tests).
-- Very fast balls can pass through thin segments (about 1500 px/s for a 10 px ball and a 4 px segment). Floors can't be passed through.
-- Units are pixels with y pointing down, not SI units with y up.
+- Very fast balls can pass through thin segments (about 30 m/s for a 0.2 m ball and a 0.08 m segment). Floors can't be passed through.
+- y points down (like the screen), so gravity is (0, +9.81) and "up" is negative y.
 - Separating overlapping bodies causes a slight drift in angular momentum during collisions (it shrinks with smaller time steps).
 
-**Possible next steps:** mouse interaction (drag and throw), springs and joints, dented moving shapes (split into convex pieces), a spatial grid for speed, SI units.
+**Possible next steps:** mouse interaction (drag and throw), springs and joints, dented moving shapes (split into convex pieces), a spatial grid for speed, an option for y pointing up.
 
 ---
 
@@ -643,7 +652,7 @@ Pysics/
 - [pytest](https://pytest.org/) (MIT): the test suite.
 - Erin Catto, *Iterative Dynamics with Temporal Coherence* (GDC 2005) and *Fast and Simple Physics using Sequential Impulses* (GDC 2006): the impulse-based contact solver with repeated passes and position correction, as used in Box2D.
 - Erin Catto, *Box2D* and *Contact Manifolds* (GDC 2007): the polygon collision approach used in `collision.py` (separating axes, reference/incident edge, clipping to two contact points) and the 2×2 block solver for two-point contacts. Pysics's code is written from scratch, following the published algorithms.
-- Speculative contacts (Paul Firth, *Speculative Contacts*, 2011; Erin Catto, *Continuous Collision*, GDC 2013): the idea behind the 0.5 px contact margin in `collision.py`.
+- Speculative contacts (Paul Firth, *Speculative Contacts*, 2011; Erin Catto, *Continuous Collision*, GDC 2013): the idea behind the 1 cm contact margin in `collision.py`.
 - [tkinter](https://docs.python.org/3/library/tkinter.html) (part of Python): the scene editor window.
 - Glenn Fiedler, [*Fix Your Timestep!*](https://gafferongames.com/post/fix_your_timestep/) (2004): the fixed-time-step accumulator in `ps.show`.
 - The Coulomb friction model, the coefficient of restitution, and the [rolling resistance](https://en.wikipedia.org/wiki/Rolling_resistance) coefficient: standard mechanics. Material values are approximations of typical published values.

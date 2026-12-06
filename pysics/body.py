@@ -6,9 +6,13 @@ from .materials import Material, get_material
 from .shapes import signed_area, polygon_unit_inertia, rotate
 
 DEFAULT_COLOR = (255, 255, 255)
-# Density of bodies without a material (about water / plastic). Keeps every body's mass on the
-# same scale - mixing mass 1 with material masses in the thousands makes piles collapse.
+# Density of bodies without a material (g/cm^3, about water / plastic). Keeps every body's mass
+# on the same scale - mixing mass 1 with material masses in the thousands makes piles collapse.
 DEFAULT_DENSITY = 1.0
+# The world is 2D, so a body is treated as a flat plate this thick (m) when working out its mass:
+# mass (kg) = density (g/cm^3 = 1000 kg/m^3) * area (m^2) * THICKNESS.
+# A 0.2 m radius rubber ball: 1100 * 0.126 * 0.01 = 1.4 kg.
+THICKNESS = 0.01
 
 # Style characters allowed at the end of a format string
 STYLE_CHARS = {
@@ -19,23 +23,24 @@ STYLE_CHARS = {
 
 
 class Body:
-    """A solid disk.
+    """A solid disk. All values in SI units: metres, m/s, kg, radians.
 
-        ps.Body((150, 80))                              # white ball, mass = pi * r^2 (density 1)
-        ps.Body((150, 80), 'r')                         # red          (like plt.plot(x, y, 'r'))
-        ps.Body((150, 80), 'b-')                        # blue outline
-        ps.Body((150, 80), 'tab:orange.', radius=20)    # orange, no spin spoke
-        ps.Body((150, 80), material='rubber')           # rubber: grippy, bouncy, mass from density
+        ps.Body((3, 1.6))                               # white ball of radius 0.2 m at x=3 m, y=1.6 m
+        ps.Body((3, 1.6), 'r')                          # red          (like plt.plot(x, y, 'r'))
+        ps.Body((3, 1.6), 'b-')                         # blue outline
+        ps.Body((3, 1.6), 'tab:orange.', radius=0.4)    # orange, no spin spoke
+        ps.Body((3, 1.6), material='rubber', velocity=(2, 0))   # rubber, moving right at 2 m/s
 
     fmt         - optional '[color][style]' shorthand. Color: 'r', 'red', '#ff8800', 'tab:blue'.
                   Style: 'o' filled (default), '-' outline only, '.' no spin spoke. Combine: 'r-.'
     material    - a name from ps.materials() ('rubber', 'steel', 'wood', ...) or a ps.Material.
                   Sets friction, restitution, rolling_resistance, mass (density * area) and color.
                   Without one, the floor's own values are used unchanged.
-    mass        - overrides the material's mass. mass=0 or static=True: never moves.
+    radius      - in metres (default 0.2)
+    mass        - in kg; overrides the mass from the density. mass=0 or static=True: never moves.
     friction / restitution / rolling_resistance - override the material's values.
     color       - overrides the color from fmt / material.
-    position / velocity accept a Vector2 or a plain (x, y) tuple.
+    position (m) / velocity (m/s) accept a Vector2 or a plain (x, y) tuple. y points down.
     angle is in radians. y points down, so a positive angle / angular_velocity
     turns CLOCKWISE on screen - a ball rolling to the right has angular_velocity > 0.
     fixed_rotation=True stops the body from ever spinning (it slides like a puck).
@@ -45,7 +50,7 @@ class Body:
     """
 
     def __init__(self, position : Vector2 | tuple = None, fmt : str = None, *,
-                 velocity : Vector2 | tuple = None, radius : float = 10,
+                 velocity : Vector2 | tuple = None, radius : float = 0.2,
                  material : str | Material = None, mass : float = None, static : bool = False,
                  friction : float = None, restitution : float = None,
                  rolling_resistance : float = None, color = None,
@@ -85,7 +90,7 @@ class Body:
         if static:
             mass = 0
         elif mass is None:
-            mass = (m.density if m else DEFAULT_DENSITY) * area
+            mass = (m.density if m else DEFAULT_DENSITY) * 1000 * area * THICKNESS
         self.mass = mass
         self.inv_mass = 1/self.mass if self.mass != 0 else 0
         self.force = Vector2() #for accumulating forces on the body
