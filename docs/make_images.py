@@ -41,6 +41,7 @@ ps.savefig(world_from_example("ball_pit.py"), out("ball_pit.gif"), duration=5, f
 ps.savefig(world_from_example("bouncing_balls.py"), out("bouncing_balls.gif"), duration=4, fps=25)
 ps.savefig(world_from_example("boxes.py"), out("boxes.gif"), duration=6, fps=20)
 ps.savefig(world_from_example("springs.py"), out("springs.gif"), duration=7, fps=20)
+ps.savefig(world_from_example("joints.py"), out("joints.gif"), duration=7, fps=20)
 
 # --- Simulation vs theory plots (matplotlib, no window) ---------------------------------------
 import matplotlib

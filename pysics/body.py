@@ -165,6 +165,20 @@ class Body:
         self.force = Vector2()
         self.torque = 0.0
 
+    # The same step in two halves, for worlds with joints: joints adjust the velocities in
+    # between, before anything moves (see World.step).
+    def integrate_velocity(self, dt : float):
+        if self.inv_mass != 0:
+            self.velocity = self.velocity + self.force * self.inv_mass * dt
+            self.angular_velocity += self.torque * self.inv_inertia * dt
+        self.force = Vector2()
+        self.torque = 0.0
+
+    def integrate_position(self, dt : float):
+        if self.inv_mass != 0:
+            self.position = self.position + self.velocity * dt
+            self.angle += self.angular_velocity * dt
+
 
 def parse_fmt(fmt : str | None) -> tuple[str | None, bool, bool]:
     """Split a format string like 'r-.' into (color, filled, show_spoke).

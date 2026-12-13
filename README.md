@@ -30,11 +30,12 @@ ps.show(world)
   6. [Ramps and walls](#6-ramps-and-walls)
   7. [Boxes and custom shapes](#7-boxes-and-custom-shapes)
   8. [Springs](#8-springs)
-  9. [Spin, rolling and friction](#9-spin-rolling-and-friction)
-  10. [Collisions](#10-collisions)
-  11. [Showing and saving](#11-showing-and-saving)
-  12. [Recording data and plotting](#12-recording-data-and-plotting)
-  13. [The scene editor](#13-the-scene-editor)
+  9. [Joints: hinges, rods, ropes and chains](#9-joints-hinges-rods-ropes-and-chains)
+  10. [Spin, rolling and friction](#10-spin-rolling-and-friction)
+  11. [Collisions](#11-collisions)
+  12. [Showing and saving](#12-showing-and-saving)
+  13. [Recording data and plotting](#13-recording-data-and-plotting)
+  14. [The scene editor](#14-the-scene-editor)
 - [Examples](#examples)
 - [Cheat sheet](#cheat-sheet)
 - [How it works](#how-it-works)
@@ -57,10 +58,11 @@ ps.show(world)
 - **Ball-vs-ball collisions** that conserve momentum, with spin from glancing hits and stable piles.
 - **Boxes and custom shapes:** `ps.Box(...)` and `ps.Polygon(...)` slide, tip over, stack and tumble, mixed freely with balls.
 - **Springs** with damping, between bodies or to fixed points: pendulums, wobbly jelly, rope bridges.
+- **Joints:** hinges, rigid rods, ropes that go slack, and chains. They hold however heavy the load, so you can build doors, double pendulums, wrecking balls and chain bridges.
 - **Floors, walls, ramps and polylines** to build marble runs, bowls, funnels and stairs.
 - **A scene editor:** `python -m pysics` opens a window where you place shapes with the mouse and get the code, so you never have to guess coordinates.
 - **Pure Python physics:** no NumPy, no C extensions. `pygame-ce` is only needed to draw.
-- **Checked against textbook physics:** free fall, sliding, rolling, collisions and ramps all match the formulas, with 92 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
+- **Checked against textbook physics:** free fall, sliding, rolling, collisions, ramps, springs and pendulums all match the formulas, with 109 automated tests ([see the numbers](#accuracy-checked-against-textbook-physics)).
 
 ---
 
@@ -313,7 +315,7 @@ world.add_polyline([(11.2, 7.6), (12, 9.4), (14, 9.4), (14.8, 7.6)], 'steel')   
 world.add_polyline([(0, 0), (2, 0), (1, 0.8), (2, 1.6), (0, 1.6)], closed=True)   # closed outline
 ```
 
-Tired of guessing coordinates? Draw the scene with the [scene editor](#13-the-scene-editor).
+Tired of guessing coordinates? Draw the scene with the [scene editor](#14-the-scene-editor).
 
 ### 8. Springs
 A spring connects two bodies, or a body and a fixed point. It pulls with **Hooke's law**, F = k·x (x = how far it is stretched or squashed), plus optional **damping** that makes the bouncing die out.
@@ -352,7 +354,59 @@ ps.show(world)
 - Springs only pull on the bodies at their ends; other bodies pass through them.
 - Very stiff springs on light bodies can become unstable and shoot off. Keep stiffness ÷ mass below about 10,000 (with the default time step of 1/120 s).
 
-### 9. Spin, rolling and friction
+### 9. Joints: hinges, rods, ropes and chains
+A spring stretches. A **joint** doesn't: it holds two bodies together exactly, however heavy the load.
+
+```python
+import pysics as ps
+
+world = ps.World(width=16, height=12, floor='wood')
+
+ball = world.add_body(ps.Body((2, 3), 'r', radius=0.3))
+world.add_rod(ball, (4, 1))                         # pendulum: a ball on a rigid 2.8 m rod
+
+bob = world.add_body(ps.Body((6, 4), 'gold', radius=0.3))
+world.add_rope(bob, (7, 1), length=4)               # a rope: it's slack now, the ball falls first
+
+door = world.add_body(ps.Box((9.5, 2), 1, 2, 'tab:blue'))
+world.add_hinge(door, (9, 1))                       # pinned to the world by a corner: it swings
+
+arm1 = world.add_body(ps.Box((11.75, 1), 1.5, 0.12, 'c'))
+arm2 = world.add_body(ps.Box((12.5, 1.75), 0.12, 1.5, 'm'))
+world.add_hinge(arm1, (11, 1))                      # a double pendulum: one bar pinned to the world,
+world.add_hinge(arm1, arm2, (12.5, 1))              # the other pinned to the end of the first
+
+links = world.add_chain((2, 7), (14, 7), links=16, length=13, fmt='tab:brown')   # 16 hinged links, sagging
+ps.show(world)
+```
+
+![Joints](docs/images/joints.gif)
+
+*[examples/joints.py](examples/joints.py): a wrecking ball on a rope knocks over a tower, a double pendulum swings chaotically, and two crates land on a chain bridge.*
+
+| Function | What it does |
+|---|---|
+| `world.add_hinge(body, (x, y))` | Pins the body to the world at (x, y). It can still turn about that point. |
+| `world.add_hinge(a, b, (x, y))` | Pins two bodies together at (x, y), like a door hinge or an elbow. |
+| `world.add_rod(a, b)` | Keeps a fixed distance between two bodies, or a body and a point `(x, y)`: a rigid, weightless rod. Pushes and pulls. |
+| `world.add_rope(a, b, length=...)` | The ends can't get further apart than `length`, but it goes slack (and drawn sagging) when they come closer. Only pulls. |
+| `world.add_chain(start, end, links=10)` | A chain of thin boxes hinged end to end between two points (or bodies). Returns the list of links. |
+
+| Option | Default | Meaning |
+|---|---|---|
+| `length` | the distance now | Rod and rope length in m. For a chain: its total length (longer than the gap = it sags). |
+| `anchor_a`, `anchor_b` | the center | Rods and ropes: where they're attached, as an offset in the body's own frame. |
+| `collide` | `False` | Whether the two joined bodies still bump into each other. |
+| `attach_start`, `attach_end` | `True` | Chains: `False` leaves that end free (a chain hanging from one point). |
+| `width`, `fmt`, `material`, ... | | Chains: the links' thickness and look, as for `ps.Box`. |
+| `color`, `thickness` | | Drawing only. |
+
+- They behave like the textbook: a ball on a rod swings with period 2π√(L/g), a bar hinged at one end like a physical pendulum, 2π√(I/(mgd)), and a 60° swing keeps its energy to within 1 % ([see the numbers](#accuracy-checked-against-textbook-physics)).
+- A joint is solved like a collision, as an impulse that stops the ends moving apart, not as a force. So it can't blow up like a very stiff spring: a chain of 20 light links holds a 50 kg weight.
+- Joined bodies ignore each other in collisions (unless `collide=True`); they still collide with everything else.
+- The rope and rod themselves are weightless and don't collide. For a rope that bodies can hit, use a chain.
+
+### 10. Spin, rolling and friction
 Bodies spin, and friction acts on the **point that touches the surface**, not on the center. That gives real rolling:
 
 - A ball thrown sliding onto a floor slows down **and** starts spinning, until the bottom of the ball stops slipping. From then on it **rolls** at ⅔ of its landing speed (exactly what a solid disk does).
@@ -367,7 +421,7 @@ world.add_body(ps.Body((1, 4.8), 'c', velocity=(8, 0), fixed_rotation=True))  # 
 ps.show(world)
 ```
 
-### 10. Collisions
+### 11. Collisions
 Bodies collide with each other automatically: they bounce, push, and spin each other on glancing hits.
 
 ```python
@@ -381,7 +435,7 @@ ps.show(world)
 - `static=True` bodies are immovable obstacles, like pins in a pinball machine.
 - Piles and stacks settle and stay still.
 
-### 11. Showing and saving
+### 12. Showing and saving
 
 ```python
 ps.show(world)                                  # window sized to the world: 50 px per metre
@@ -403,7 +457,7 @@ ps.savefig(world, 'movie.gif', duration=5)      # 5-second animated GIF
 
 `show` blocks until the window is closed, like `plt.show()`. `savefig` never opens a window and **doesn't change your world**; it simulates a copy. Every image in this README was made with `savefig` ([docs/make_images.py](docs/make_images.py)).
 
-### 12. Recording data and plotting
+### 13. Recording data and plotting
 `ps.run(world, seconds)` simulates without a window and records everything, so you can plot it with matplotlib, like a lab experiment:
 
 ```python
@@ -459,7 +513,7 @@ print(ball.position, ball.velocity.length())
 Useful values on a body: `position`, `velocity`, `angle`, `angular_velocity`, `mass`, `radius`.
 `ps.Vector2` supports `+ - * /`, `.length()`, `.dot()`, `.cross()`, `.normalized()`, `.perp()`.
 
-### 13. The scene editor
+### 14. The scene editor
 Figuring out coordinates by hand is tedious. The editor lets you place shapes with the mouse and writes the code for you:
 
 ```bash
@@ -510,6 +564,7 @@ A dented polygon can't move, so the editor writes it as a fixed outline (`add_po
 | **[marble_run.py](examples/marble_run.py)**: marbles roll down wood, slide down ice, and rock in a bowl | ![Marble run](docs/images/marble_run.gif) |
 | **[boxes.py](examples/boxes.py)**: boxes, planks, a triangle and a pentagon, with ramps, a cup and a wrecking ball | ![Boxes](docs/images/boxes.gif) |
 | **[springs.py](examples/springs.py)**: weights bouncing on springs, a jelly of balls and springs, and a rope bridge catching crates | ![Springs](docs/images/springs.gif) |
+| **[joints.py](examples/joints.py)**: a wrecking ball on a rope, a chaotic double pendulum, and a chain bridge catching crates | ![Joints](docs/images/joints.gif) |
 | **[experiments.py](examples/experiments.py)**: free fall, sliding vs rolling, bouncing, ramps, a mass on a spring and pendulums, plotted against the textbook formulas (needs matplotlib) | ![Experiments](docs/images/experiments.png) |
 
 ```bash
@@ -518,6 +573,7 @@ python examples/ball_pit.py
 python examples/marble_run.py
 python examples/boxes.py
 python examples/springs.py
+python examples/joints.py
 python examples/experiments.py
 ```
 
@@ -553,6 +609,13 @@ world.add_polyline(points, closed=True)            # fixed outline of any shape
 # ---- Springs -----------------------------------------------------------------------------
 world.add_spring(ball, (x, y), stiffness=40)       # to a fixed point, k in N/m
 world.add_spring(a, b, stiffness=100, damping=1)   # between two bodies, c in N*s/m
+
+# ---- Joints ------------------------------------------------------------------------------
+world.add_hinge(door, (x, y))                      # pin a body to the world
+world.add_hinge(a, b, (x, y))                      # pin two bodies together
+world.add_rod(ball, (x, y))                        # rigid rod: fixed distance
+world.add_rope(ball, (x, y), length=3)             # rope: at most 3 m, goes slack
+links = world.add_chain((x1, y1), (x2, y2), links=10, length=8)   # hinged links
 
 # ---- Run ---------------------------------------------------------------------------------
 ps.show(world)                                     # window: R reset, Space pause, Esc quit
@@ -599,6 +662,7 @@ Each call to `world.step(dt)`:
 1. **Forces:** gravity, and springs: F = k·(length − rest length) + c·(stretching speed), along the spring, equal and opposite on its two ends. A spring attached off-center also turns the body (torque r × F).
    **Integrate** (semi-implicit Euler): add the forces to every velocity, then move every body using the *new* velocity. This order is more stable than plain Euler, and it keeps the energy of an undamped spring constant over time instead of letting it grow.
    `v += (F/m)·dt`, `x += v·dt`, `ω += (τ/I)·dt`, `θ += ω·dt`
+   **With joints**, the order changes a little (as in Box2D): first the velocities are updated and the joints fix them, and only then do the bodies move. See [joints](#joints-in-the-solver) below.
 2. **Find contacts:** every pair of overlapping circles (compared via squared distances, so no square roots).
 3. **Solve contacts**, 6 passes so that pushes travel through piles:
    - **Push apart** overlapping bodies, in proportion to 1/m (static bodies don't move).
@@ -610,6 +674,15 @@ Each call to `world.step(dt)`:
    - The two points are solved **together** (a 2×2 "block" solve). Solving them one after another would tilt the box before the second point is handled, so a box landing flat would start to spin.
    - A corner hovering within 1 cm of a surface still counts as a contact (a *speculative* contact). It may only move in as far as its gap. Without this, a resting box rocks from corner to corner.
    - Friction over all solver passes is limited by μ × the **total** normal push of the step, the Coulomb law. Without that limit, a box on a slope creeps downhill.
+
+#### Joints in the solver
+A joint is a **constraint**: a rule the bodies must obey, like "these two points stay together" (a hinge) or "these two points stay 2 m apart" (a rod). Each step:
+
+1. **Velocities:** in 20 quick passes, every joint applies an impulse, equal and opposite on its two bodies, that removes the part of the velocity that would break the rule. A hinge solves a 2×2 system (x and y at once); a rod or rope works along the line between its ends. A rope may only pull, so its total impulse is kept ≤ 0. Each joint starts from the impulse it needed last step (**warm starting**), so a hanging chain already carries its weight instead of sagging and being pulled back up.
+2. **Move** every body with its corrected velocity.
+3. **Positions:** rounding leaves tiny gaps. In each contact pass, every joint moves its bodies half of the way back together (at most 5 cm per pass, so a heavy weight can't fling light links around).
+
+One detail matters for energy: the velocity still fits *last* step's shape. Removing what doesn't fit would cut a little off the speed every step, and a big pendulum would lose most of its swing in 20 s. Instead the first passes push along the direction **halfway between** last step's shape and now, which turns the velocity without shrinking it, like the real pull of a rod. With that, a 60° swing keeps its energy to within 1 %.
 
 The window runs physics at a **fixed time step** (1/120 s) using an accumulator, separate from the drawing frame rate. That keeps results the same on fast and slow computers.
 
@@ -643,12 +716,17 @@ The test suite ([tests/test_physics.py](tests/test_physics.py)) sets up classic 
 | Ball hanging on a spring, k = 40 N/m | stretches 0.3082 m | mg/k = 0.3082 m |
 | Damped spring, c = 0.5 N·s/m | each swing 0.801 × the last | e^(−cT/2m) = 0.801 |
 | Pendulum: 2 m, 5°, on a stiff spring | period 2.8397 s | 2π√(L/g)·(1 + θ²/16) = 2.8397 s |
+| Pendulum: 2 m, 5°, on a rod (joint) | period 2.83832 s, rod length 2.000000 m | 2π√(L/g)·(1 + θ²/16) = 2.83836 s |
+| Bar (2 m) hinged at one end, 5° | period 2.31764 s | 2π√(I/(mgd))·(1 + θ²/16) = 2.31769 s |
+| 60° swing on a rod, 30 s | energy within 0.87 % of the swing energy | conserved |
+| Two hinged boxes spinning in space | momentum, angular momentum and energy unchanged | all conserved |
+| Chain of 20 links holding 5 kg | worst gap at a pin 0.11 mm | 0 (rigid) |
 | Energy in free flight, 2 s (1.26 kg ball) | loses 1.0078 J (0.85 %) | ½mg²dt² per step = 1.0078 J: the known Euler error |
 
 Run it yourself:
 ```bash
 pip install pytest
-python -m pytest              # 92 tests: physics, shapes, springs, editor, API, window and images
+python -m pytest              # 109 tests: physics, shapes, springs, joints, editor, API, window and images
 python tests/physics_checks.py   # the printed report
 ```
 
@@ -665,6 +743,7 @@ Pysics/
 │   ├── floor.py            Floor: infinite horizontal surface
 │   ├── segment.py          Segment: static ramps and walls
 │   ├── spring.py           Spring: Hooke's law with damping
+│   ├── joints.py           Hinge, DistanceJoint (rods and ropes), chain shapes
 │   ├── materials.py        material presets and mixing rules
 │   ├── colors.py           matplotlib-style color parsing
 │   ├── shapes.py           ps.Box, ps.Polygon: area, center of mass, inertia
@@ -673,7 +752,7 @@ Pysics/
 │   ├── editor.py           the scene editor (python -m pysics), tkinter
 │   └── viewer.py           ps.show() and ps.savefig() (pygame-ce)
 ├── examples/               runnable demos
-├── tests/                  pytest suite (physics, shapes, springs, editor, API) + printed report
+├── tests/                  pytest suite (physics, shapes, springs, joints, editor, API) + printed report
 ├── docs/make_images.py     regenerates every image in this README
 └── pyproject.toml          package metadata (pip install -e .)
 ```
@@ -688,9 +767,10 @@ Pysics/
 - Very fast balls can pass through thin segments (about 30 m/s for a 0.2 m ball and a 0.08 m segment). Floors can't be passed through.
 - y points down (like the screen), so gravity is (0, +9.81) and "up" is negative y.
 - Springs are forces, stepped like everything else, so very stiff springs can become unstable (keep stiffness ÷ mass below about 10,000). Springs don't collide with anything.
+- Joints are solved in passes, so a long chain carrying a very heavy load stretches a little (a 50 kg weight on 20 light links: about 6 mm at the worst pin). Hinges have no limits or motors yet.
 - Separating overlapping bodies causes a slight drift in angular momentum during collisions (it shrinks with smaller time steps).
 
-**Possible next steps:** mouse interaction (drag and throw), hinges and rigid joints, dented moving shapes (split into convex pieces), a spatial grid for speed, an option for y pointing up.
+**Possible next steps:** mouse interaction (drag and throw), joint limits and motors (a hinge that only turns 90°, a powered wheel), dented moving shapes (split into convex pieces), a spatial grid for speed, an option for y pointing up.
 
 ---
 
@@ -707,6 +787,7 @@ Pysics/
 - Speculative contacts (Paul Firth, *Speculative Contacts*, 2011; Erin Catto, *Continuous Collision*, GDC 2013): the idea behind the 1 cm contact margin in `collision.py`.
 - [tkinter](https://docs.python.org/3/library/tkinter.html) (part of Python): the scene editor window.
 - Glenn Fiedler, [*Fix Your Timestep!*](https://gafferongames.com/post/fix_your_timestep/) (2004): the fixed-time-step accumulator in `ps.show`.
+- Erin Catto, *Modeling and Solving Constraints* (GDC 2009) and Box2D's revolute and distance joints: joints as velocity constraints solved with sequential impulses and warm starting, then a separate position correction. The mid-step direction for the first passes is Pysics's own tweak.
 - Hooke's law and the damped harmonic oscillator: standard mechanics, used for `spring.py` and its tests.
 - The Coulomb friction model, the coefficient of restitution, and the [rolling resistance](https://en.wikipedia.org/wiki/Rolling_resistance) coefficient: standard mechanics. Material values are approximations of typical published values.
 

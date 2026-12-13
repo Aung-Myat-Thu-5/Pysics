@@ -5,6 +5,7 @@ from .body import Body
 from .floor import Floor
 from .segment import Segment
 from .spring import Spring
+from .joints import Hinge, DistanceJoint, chain_points
 from .materials import Material, mix_friction, mix_restitution, mix_rolling_resistance
 from .collision import polygon_polygon, polygon_circle, polygon_halfplane, segment_polygon
 
@@ -32,20 +33,24 @@ class World:
         ps.World(width=16, height=12, floor=ps.Floor(9, 'ice')) # floor anywhere you like
         world.add_segment((2, 6), (10, 9), 'ice')               # a sloped ice ramp
         world.add_spring(ball, (8, 1), stiffness=40)            # hang a ball from a spring
+        world.add_hinge(door, (5, 2))                           # pin a body to the world
     """
 
     def __init__(self, gravity : Vector2 = None, width : float = None, height : float = None,
                  restitution : float = 0.7, floor : Floor | str | Material = None,
-                 friction : float = 0.3, iterations : int = 6):
+                 friction : float = 0.3, iterations : int = 6, joint_iterations : int = 20):
         self.bodies : list[Body] = []
         self.segments : list[Segment] = []
         self.springs : list[Spring] = []
+        self.joints : list[Hinge | DistanceJoint] = []
 
         # Ball-vs-ball defaults, used when neither body has a material
         self.friction = friction
         # How many times per step all contacts are re-solved. A ball in a pile is pushed by
         # its neighbours, which are pushed by theirs... more passes let that settle.
         self.iterations = iterations
+        # Velocity passes for joints (cheap; long chains need many for the pull to travel along)
+        self.joint_iterations = joint_iterations
 
         self.gravity = as_vector(gravity, default=(0, 9.81))      # m/s^2
 
@@ -101,6 +106,90 @@ class World:
         self.springs.append(spring)
         return spring
 
+    def _add_joint(self, joint):
+        for body in joint.bodies():
+            if not any(body is b for b in self.bodies):
+                raise ValueError("Add the body to the world (world.add_body) before joining it")
+        self.joints.append(joint)
+        return joint
+
+    def add_hinge(self, a, b=None, point=None, *, collide : bool = False, color = None) -> Hinge:
+        """Pin bodies together at a point. They can still turn about it, like a door on a hinge.
+
+            world.add_hinge(door, (5, 2))              # pin a body to the world at (5, 2)
+            world.add_hinge(arm1, arm2, (6, 3))        # pin two bodies together at (6, 3)
+
+        collide=True lets the two joined bodies still bump into each other.
+        """
+        if not isinstance(b, Body) and b is not None:
+            if point is not None:
+                raise TypeError("add_hinge(body, point) or add_hinge(body1, body2, point)")
+            b, point = None, b                         # add_hinge(body, (x, y))
+        if point is None:
+            raise TypeError("add_hinge needs the point where the pin goes, e.g. add_hinge(door, (5, 2))")
+        return self._add_joint(Hinge(a, b, point, collide=collide, color=color))
+
+    def add_rod(self, a, b, length : float = None, *, anchor_a = None, anchor_b = None,
+                collide : bool = False, color = None, thickness : float = None) -> DistanceJoint:
+        """A rigid, weightless rod: keeps two bodies (or a body and a point) a fixed distance apart.
+
+            world.add_rod(ball, (8, 1))                      # a pendulum: ball on a rod from (8, 1)
+            world.add_rod(a, b, anchor_a=(0.5, 0))           # attached at a point on the body
+
+        length defaults to the distance right now. Unlike a very stiff spring, it can't explode.
+        """
+        return self._add_joint(DistanceJoint(a, b, length, anchor_a=anchor_a, anchor_b=anchor_b,
+                                             collide=collide, color=color, thickness=thickness))
+
+    def add_rope(self, a, b, length : float = None, *, anchor_a = None, anchor_b = None,
+                 collide : bool = False, color = None, thickness : float = None) -> DistanceJoint:
+        """A rope: the ends can't get further apart than `length`, but it goes slack when closer.
+
+            world.add_rope(ball, (8, 1), length=3)
+        """
+        return self._add_joint(DistanceJoint(a, b, length, rope=True, anchor_a=anchor_a,
+                                             anchor_b=anchor_b, collide=collide, color=color,
+                                             thickness=thickness))
+
+    def add_chain(self, start, end, links : int = 10, *, length : float = None,
+                  width : float = 0.1, attach_start : bool = True, attach_end : bool = True,
+                  fmt : str = None, **options) -> list[Body]:
+        """A chain of `links` thin boxes from `start` to `end`, hinged together at their ends.
+
+            world.add_chain((2, 1), (10, 1), links=16, length=10)    # hangs between two points
+            world.add_chain((8, 1), (8, 5), links=8, attach_end=False)   # hangs from (8, 1), free end
+
+        start, end - fixed points (x, y), or bodies (the chain is pinned at their centers)
+        length     - total length in m. Longer than the gap: the chain starts out sagging.
+                     Default: the distance between start and end (a straight chain)
+        attach_start / attach_end - False leaves that end of the chain free
+        width      - thickness of the links (m). fmt and other options (material, color ...)
+                     go to every link, like ps.Box.
+        Returns the list of links.
+        """
+        from .shapes import Box
+        if links < 1:
+            raise ValueError("A chain needs at least 1 link")
+        p0 = start.position if isinstance(start, Body) else as_vector(start)
+        p1 = end.position if isinstance(end, Body) else as_vector(end)
+        total = (p1 - p0).length() if length is None else length
+        if total <= 0:
+            raise ValueError("A chain needs two different end points (or a length)")
+        points = chain_points(p0, p1, total, links)
+        made = []
+        for q0, q1 in zip(points, points[1:]):
+            d = q1 - q0
+            link = Box((q0 + q1) / 2, d.length(), width, fmt,
+                       angle=math.atan2(d.y, d.x), **options)
+            made.append(self.add_body(link))
+        for left, right, point in zip(made, made[1:], points[1:-1]):
+            self.add_hinge(left, right, point)
+        if attach_start:
+            self.add_hinge(made[0], start if isinstance(start, Body) else None, points[0])
+        if attach_end:
+            self.add_hinge(made[-1], end if isinstance(end, Body) else None, points[-1])
+        return made
+
     def add_polyline(self, points, material=None, *, closed=False, **options) -> list[Segment]:
         """Connected segments through a list of points - for stairs, funnels, bowls, tracks.
 
@@ -125,18 +214,44 @@ class World:
         #    step, so both ends of a spring see the same stretch.
         for spring in self.springs:
             spring.apply()
-        for body in self.bodies:
-            body.apply_force(self.gravity * body.mass)
-            body.integrate(dt)
+        if not self.joints:
+            for body in self.bodies:
+                body.apply_force(self.gravity * body.mass)
+                body.integrate(dt)
+        else:
+            # With joints: update velocities, let the joints fix them (so a hanging chain
+            # doesn't first fall a little every step), and only then move. Like Box2D.
+            # See joints._Joint for the two velocity phases.
+            for joint in self.joints:
+                joint.prepare(turn=True)
+            for _ in range(self.joint_iterations):
+                for joint in self.joints:
+                    joint.solve_velocity()
+            for body in self.bodies:
+                body.apply_force(self.gravity * body.mass)
+                body.integrate_velocity(dt)
+            for joint in self.joints:
+                joint.warm_start()
+                joint.prepare()
+            for _ in range(self.joint_iterations):
+                for joint in self.joints:
+                    joint.solve_velocity()
+            for joint in self.joints:
+                joint.remember_shape()
+            for body in self.bodies:
+                body.integrate_position(dt)
 
         # 2. Find pairs of bodies that might be touching (checked once per step)
         pairs = self._find_pairs()
+        joints = self.joints
         dynamic = [body for body in self.bodies if body.inv_mass != 0]  # static bodies never need correcting
 
         # 3. Solve all contacts, several passes. Each pass fixes overlaps a bit and the effects
         #    travel through piles: the top ball pushes the middle one, which pushes the bottom one
         #    into the floor, which pushes back up...
         for _ in range(self.iterations):
+            for joint in joints:                    # joints first, contacts last: nothing may
+                joint.solve_position()              # end a pass sunk into the floor
             for a, b in pairs:
                 self._resolve_pair(a, b)
             for body in dynamic:
@@ -151,6 +266,12 @@ class World:
         fine for a few hundred bodies; a grid or sweep would be the next upgrade."""
         pairs = []
         bodies = self.bodies
+        # bodies joined by a hinge or rod don't collide (chain links would jam at their pins)
+        joined = set()
+        for joint in self.joints:
+            if not joint.collide and isinstance(joint.a, Body) and isinstance(joint.b, Body):
+                joined.add((id(joint.a), id(joint.b)))
+                joined.add((id(joint.b), id(joint.a)))
         margin = 0.02  # m - include pairs that are about to touch, so later passes can catch them
         for i in range(len(bodies)):
             a = bodies[i]
@@ -159,6 +280,8 @@ class World:
                 b = bodies[j]
                 if a.inv_mass == 0 and b.inv_mass == 0:
                     continue                            # two static bodies can't affect each other
+                if joined and (id(a), id(b)) in joined:
+                    continue
                 dx, dy = b.position.x - ax, b.position.y - ay
                 reach = ar + b.radius + margin
                 if dx * dx + dy * dy < reach * reach:   # compare squared distances: no sqrt needed

@@ -17,10 +17,11 @@ from .shapes import Box, Polygon
 from .floor import Floor
 from .segment import Segment
 from .spring import Spring
+from .joints import Hinge, DistanceJoint
 from .world import World
 from .viewer import show, savefig
 from .history import run, History, BodyHistory
 
-__all__ = ["Vector2", "Body", "Box", "Polygon", "Floor", "Segment", "Spring", "World", "show", "savefig", "run", "History", "BodyHistory",
+__all__ = ["Vector2", "Body", "Box", "Polygon", "Floor", "Segment", "Spring", "Hinge", "DistanceJoint", "World", "show", "savefig", "run", "History", "BodyHistory",
            "Material", "MATERIALS", "materials", "to_rgb"]
 __version__ = "0.1.0"

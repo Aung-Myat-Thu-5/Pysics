@@ -5,6 +5,7 @@ import math
 
 from .world import World
 from .colors import to_rgb
+from .joints import Hinge
 
 DEFAULT_SIZE = (800, 600)       # window size (px) for a world without width / height
 BACKGROUND = (20, 20, 30)
@@ -170,6 +171,22 @@ def _render(pygame, screen, world : World, background, scale : float = DEFAULT_S
             if not hasattr(end, "position"):            # a fixed point: draw the hook
                 pygame.draw.circle(screen, spring.color, point, 4)
 
+    hinges = []
+    for joint in world.joints:                          # rods and ropes go behind the bodies
+        if isinstance(joint, Hinge):
+            hinges.append(joint)
+            continue
+        pa, pb = ((p.x * scale, p.y * scale) for p in joint.end_points())
+        width = max(1, round(joint.thickness * scale))
+        if joint.rope and joint.is_slack():
+            pygame.draw.lines(screen, joint.color, False,
+                              _sag(pa, pb, joint.length * scale), width)
+        else:
+            pygame.draw.line(screen, joint.color, pa, pb, width)
+        for end, point in ((joint.a, pa), (joint.b, pb)):
+            if not hasattr(end, "position"):            # a fixed point: draw the hook
+                pygame.draw.circle(screen, joint.color, point, max(3, width))
+
     for body in world.bodies:
         if body.vertices is not None:                   # box / polygon
             corners = [(v.x * scale, v.y * scale) for v in body.world_vertices()]
@@ -194,6 +211,28 @@ def _render(pygame, screen, world : World, background, scale : float = DEFAULT_S
             edge = (x + r * math.cos(body.angle), y + r * math.sin(body.angle))
             pygame.draw.line(screen, spoke_color, (x, y), edge, line_width)
 
+    for hinge in hinges:                                # pins go on top
+        pa, _ = hinge.end_points()
+        center = (pa.x * scale, pa.y * scale)
+        pygame.draw.circle(screen, hinge.color, center, 4)
+        pygame.draw.circle(screen, _darken(hinge.color), center, 4, 1)
+
+
+def _sag(start, end, length, samples=16):
+    """Points of a slack rope (pixels): a parabola bowing sideways from the line between the
+    ends, to the side that points down, about as long as the rope (the arc length of a
+    shallow parabola is d + 8 s^2 / (3 d))."""
+    (x0, y0), (x1, y1) = start, end
+    d = math.hypot(x1 - x0, y1 - y0)
+    if d < 1:
+        return [start, end]
+    sag = math.sqrt(max(0.0, 3 * d * (length - d) / 8))
+    nx, ny = -(y1 - y0) / d, (x1 - x0) / d             # sideways
+    if ny < 0 or (ny == 0 and nx < 0):
+        nx, ny = -nx, -ny                              # bow downwards (y points down)
+    return [(x0 + (x1 - x0) * t + nx * 4 * sag * t * (1 - t),
+             y0 + (y1 - y0) * t + ny * 4 * sag * t * (1 - t))
+            for t in (i / samples for i in range(samples + 1))]
 
 
 def _zigzag(start, end, coils, half_width):

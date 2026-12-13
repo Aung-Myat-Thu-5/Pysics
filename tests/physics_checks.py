@@ -3,7 +3,7 @@
     python tests/physics_checks.py
 """
 
-from pysics import Body, Floor, Vector2, World
+from pysics import Body, Box, Floor, Vector2, World
 
 
 world = World()
@@ -205,3 +205,63 @@ w.add_segment((0, 6), (4, 6), thickness=0.08)
 b = w.add_body(Body((4.1, 2), radius=0.2))
 run(w, 2)
 print(f'vx = {b.velocity.x:.2f} m/s (should be > 0: knocked off to the right), y = {b.position.y:.1f} m (below the segment at 6)')
+
+def periods(w, value, seconds):
+    """Times between upward zero crossings of value()."""
+    t, prev, crossings = 0.0, value(), []
+    for _ in range(round(seconds / dt)):
+        w.step(dt)
+        t += dt
+        cur = value()
+        if prev < 0 <= cur:
+            crossings.append(t - dt * cur / (cur - prev))
+        prev = cur
+    p = [b - a for a, b in zip(crossings, crossings[1:])]
+    return sum(p) / len(p)
+
+print('\n--- springs ---')
+w = World(gravity=(0, 0))
+b = w.add_body(Body((5, 0)))
+w.add_spring(b, (0, 0), stiffness=40, length=4)
+print(f'mass on a spring: period {periods(w, lambda: b.position.x - 4, 10):.4f} s '
+      f'(theory 2 pi sqrt(m/k) = {2 * math.pi * math.sqrt(b.mass / 40):.4f})')
+w = World()
+b = w.add_body(Body((0, 2)))
+w.add_spring(b, (0, 0), stiffness=40, damping=3)
+run(w, 20)
+print(f'hanging spring stretches {b.position.y - 2:.4f} m (theory mg/k = {b.mass * w.gravity.y / 40:.4f})')
+
+print('\n--- joints ---')
+L, th = 2.0, math.radians(5)
+small_angle = 1 + th ** 2 / 16
+w = World()
+b = w.add_body(Body((L * math.sin(th), L * math.cos(th))))
+rod = w.add_rod(b, (0, 0))
+print(f'pendulum on a rod: period {periods(w, lambda: b.position.x, 20):.5f} s '
+      f'(theory 2 pi sqrt(L/g)(1 + th^2/16) = {2 * math.pi * math.sqrt(L / w.gravity.y) * small_angle:.5f}), '
+      f'rod length {rod.current_length():.6f} m')
+w = World()
+bar = w.add_body(Box((L / 2 * math.sin(th), L / 2 * math.cos(th)), 0.05, L, angle=-th))
+hinge = w.add_hinge(bar, (0, 0))
+I = bar.inertia + bar.mass * (L / 2) ** 2
+print(f'bar hinged at one end: period {periods(w, lambda: bar.position.x, 20):.5f} s '
+      f'(theory 2 pi sqrt(I/(m g d)) = {2 * math.pi * math.sqrt(I / (bar.mass * w.gravity.y * L / 2)) * small_angle:.5f}), '
+      f'pin gap {hinge.gap() * 1000:.4f} mm')
+w = World()
+b = w.add_body(Body((L * math.sin(math.radians(60)), L * math.cos(math.radians(60)))))
+w.add_rod(b, (0, 0))
+energy = lambda: 0.5 * b.mass * b.velocity.length_sq() - b.mass * w.gravity.y * b.position.y
+e0, worst = energy(), 0.0
+for _ in range(round(30 / dt)):
+    w.step(dt)
+    worst = max(worst, abs(energy() - e0))
+print(f'60 deg swing on a rod, 30 s: energy within {100 * worst / (b.mass * w.gravity.y * L / 2):.2f} % '
+      f'of the swing energy (theory 0)')
+w = World()
+links = w.add_chain((0, 0), (0, 6), links=20, attach_end=False)
+weight = w.add_body(Body((0, 6.3), radius=0.3, mass=5))
+w.add_hinge(links[-1], weight, (0, 6))
+run(w, 5)
+gap = max((pa - pb).length() for pa, pb in (j.end_points() for j in w.joints))
+print(f'chain of 20 links holding 5 kg: worst pin gap {gap * 1000:.2f} mm, '
+      f'weight at y = {weight.position.y:.4f} m (6.3 = no stretch)')
